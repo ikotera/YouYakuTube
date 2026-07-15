@@ -1,0 +1,144 @@
+:root {
+    color-scheme: light dark;
+}
+
+html {
+    width: 320px;
+    height: 560px;
+    max-height: 560px;
+    overflow: hidden;
+}
+
+body {
+    width: 320px;
+    height: 560px;
+    max-height: 560px;
+    margin: 0;
+    padding: 14px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+h1 {
+    font-size: 15px;
+    margin: 0 0 4px;
+}
+
+.version-note {
+    margin: 0 0 12px;
+    font-size: 11px;
+    opacity: 0.65;
+    font-variant-numeric: tabular-nums;
+}
+
+h2 {
+    font-size: 13px;
+    margin: 0 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+section {
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+input[type="text"],
+input[type="password"],
+textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 8px;
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    border-radius: 7px;
+    font: inherit;
+    background: rgba(128, 128, 128, 0.06);
+    color: inherit;
+    resize: vertical;
+}
+
+.row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: center;
+}
+
+.save-bar {
+    margin-top: 4px;
+}
+
+button {
+    padding: 7px 12px;
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    border-radius: 7px;
+    background: rgba(128, 128, 128, 0.1);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+button.primary {
+    background: #0a84ff;
+    border-color: #0a84ff;
+    color: #fff;
+}
+
+button:hover {
+    filter: brightness(1.05);
+}
+
+.muted {
+    margin: 6px 0 0;
+    font-size: 11px;
+    opacity: 0.7;
+}
+
+.debug-details {
+    box-sizing: border-box;
+    max-height: 180px;
+    margin: 6px 0 0;
+    padding: 8px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 7px;
+    background: rgba(128, 128, 128, 0.08);
+    font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.log-details {
+    max-height: 240px;
+}
+
+.checkbox {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.status {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.status.ok {
+    color: #34c759;
+}
+
+.status.warn {
+    color: #ff9f0a;
+}
+
+a {
+    color: #0a84ff;
+}

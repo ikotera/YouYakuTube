@@ -1,0 +1,1976 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7E94D2693006A32200A4EBE4 /* YouYakuTube Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7E94D2683006A32200A4EBE4 /* YouYakuTube Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7E94D2733006A32200A4EBE4 /* YouYakuTube Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7E94D2723006A32200A4EBE4 /* YouYakuTube Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		7E94D26A3006A32200A4EBE4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7E94D22F3006A31F00A4EBE4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E94D2673006A32200A4EBE4;
+			remoteInfo = "YouYakuTube Extension (iOS)";
+		};
+		7E94D2743006A32200A4EBE4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7E94D22F3006A31F00A4EBE4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E94D2713006A32200A4EBE4;
+			remoteInfo = "YouYakuTube Extension (macOS)";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		7E94D29B3006A32200A4EBE4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				7E94D2693006A32200A4EBE4 /* YouYakuTube Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2A53006A32200A4EBE4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				7E94D2733006A32200A4EBE4 /* YouYakuTube Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		7E94D24B3006A32200A4EBE4 /* YouYakuTube.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YouYakuTube.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E94D25D3006A32200A4EBE4 /* YouYakuTube.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YouYakuTube.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E94D2683006A32200A4EBE4 /* YouYakuTube Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "YouYakuTube Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E94D2723006A32200A4EBE4 /* YouYakuTube Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "YouYakuTube Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E94D2AD3006A44200A4EBE4 /* settings.local.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = settings.local.json; sourceTree = "<group>"; };
+		7E94D2AF3006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2B03006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2B13006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2B33006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2B43006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2B53006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2B63006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2B83006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2B93006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2BA3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2BB3006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2BD3006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2BE3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2C03006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2C13006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2C23006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2C33006A44200A4EBE4 /* obsidian_askpass.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = obsidian_askpass.sh; sourceTree = "<group>"; };
+		7E94D2C43006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2C63006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2C73006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2C83006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2CA3006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2CB3006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2CC3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2CD3006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2CF3006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2D03006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2D13006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2D23006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2D43006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2D53006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2D63006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2D73006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2D93006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2DA3006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2DB3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2DC3006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2DE3006A44200A4EBE4 /* data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = data.json; sourceTree = "<group>"; };
+		7E94D2DF3006A44200A4EBE4 /* main.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = main.js; sourceTree = "<group>"; };
+		7E94D2E03006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2E13006A44200A4EBE4 /* styles.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+		7E94D2E43006A44200A4EBE4 /* titlebar-color.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = "titlebar-color.css"; sourceTree = "<group>"; };
+		7E94D2E63006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2E73006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2E93006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2EA3006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2EC3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2ED3006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2EF3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2F03006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2F23006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2F33006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2F53006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2F63006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2F83006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2F93006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2FB3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2FC3006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D2FE3006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D2FF3006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D3013006A44200A4EBE4 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		7E94D3023006A44200A4EBE4 /* theme.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = theme.css; sourceTree = "<group>"; };
+		7E94D3053006A44200A4EBE4 /* app.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = app.json; sourceTree = "<group>"; };
+		7E94D3063006A44200A4EBE4 /* appearance.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = appearance.json; sourceTree = "<group>"; };
+		7E94D3073006A44200A4EBE4 /* community-plugins.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "community-plugins.json"; sourceTree = "<group>"; };
+		7E94D3083006A44200A4EBE4 /* copilot-index-bc8624f6ebed85dc95d96bd80efd0582.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "copilot-index-bc8624f6ebed85dc95d96bd80efd0582.json"; sourceTree = "<group>"; };
+		7E94D3093006A44200A4EBE4 /* core-plugins.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "core-plugins.json"; sourceTree = "<group>"; };
+		7E94D30A3006A44200A4EBE4 /* daily-notes.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "daily-notes.json"; sourceTree = "<group>"; };
+		7E94D30B3006A44200A4EBE4 /* graph.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = graph.json; sourceTree = "<group>"; };
+		7E94D30C3006A44200A4EBE4 /* note-composer.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "note-composer.json"; sourceTree = "<group>"; };
+		7E94D30D3006A44200A4EBE4 /* templates.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = templates.json; sourceTree = "<group>"; };
+		7E94D30E3006A44200A4EBE4 /* types.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = types.json; sourceTree = "<group>"; };
+		7E94D30F3006A44200A4EBE4 /* workspace.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = workspace.json; sourceTree = "<group>"; };
+		7E94D3113006A44200A4EBE4 /* AI推論ハードウェア.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AI推論ハードウェア.md"; sourceTree = "<group>"; };
+		7E94D3123006A44200A4EBE4 /* Claude Code と agents repo の共有運用.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Claude Code と agents repo の共有運用.md"; sourceTree = "<group>"; };
+		7E94D3133006A44200A4EBE4 /* Codex skill と workflow の個人運用.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Codex skill と workflow の個人運用.md"; sourceTree = "<group>"; };
+		7E94D3143006A44200A4EBE4 /* Codex 数式表示.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Codex 数式表示.md"; sourceTree = "<group>"; };
+		7E94D3153006A44200A4EBE4 /* FSCrawlerログの肥大化対策と警告抑制.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerログの肥大化対策と警告抑制.md"; sourceTree = "<group>"; };
+		7E94D3163006A44200A4EBE4 /* MacからSSH経由でのLinux環境構築.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "MacからSSH経由でのLinux環境構築.md"; sourceTree = "<group>"; };
+		7E94D3173006A44200A4EBE4 /* NASストレージの健全性確認とコンソールエラー対処.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "NASストレージの健全性確認とコンソールエラー対処.md"; sourceTree = "<group>"; };
+		7E94D3183006A44200A4EBE4 /* Obsidian KB の構築・運用と AI 対話ログ自動化の設計.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Obsidian KB の構築・運用と AI 対話ログ自動化の設計.md"; sourceTree = "<group>"; };
+		7E94D3193006A44200A4EBE4 /* Samba Spotlight高速検索基盤の構築と運用.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba Spotlight高速検索基盤の構築と運用.md"; sourceTree = "<group>"; };
+		7E94D31A3006A44200A4EBE4 /* XcodeとSafari拡張のクロスプラットフォーム開発.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "XcodeとSafari拡張のクロスプラットフォーム開発.md"; sourceTree = "<group>"; };
+		7E94D31B3006A44200A4EBE4 /* YouTube動画のワンクリック要約方式.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "YouTube動画のワンクリック要約方式.md"; sourceTree = "<group>"; };
+		7E94D31C3006A44200A4EBE4 /* アルゴリズム投資におけるレバレッジ最適化.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "アルゴリズム投資におけるレバレッジ最適化.md"; sourceTree = "<group>"; };
+		7E94D31D3006A44200A4EBE4 /* ダパグリフロジンの尿糖排泄モデル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ダパグリフロジンの尿糖排泄モデル.md"; sourceTree = "<group>"; };
+		7E94D31E3006A44200A4EBE4 /* トランプ関税ショックと株式市場の極端事象.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "トランプ関税ショックと株式市場の極端事象.md"; sourceTree = "<group>"; };
+		7E94D31F3006A44200A4EBE4 /* ノーリツ床暖房リモコンの10m配線トラブル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ノーリツ床暖房リモコンの10m配線トラブル.md"; sourceTree = "<group>"; };
+		7E94D3203006A44200A4EBE4 /* ブラウン運動の数学的定式化.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ブラウン運動の数学的定式化.md"; sourceTree = "<group>"; };
+		7E94D3213006A44200A4EBE4 /* プレバイオティクスとプロバイオティクスの長期戦略.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "プレバイオティクスとプロバイオティクスの長期戦略.md"; sourceTree = "<group>"; };
+		7E94D3223006A44200A4EBE4 /* マルチドメインボラティリティ戦略.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "マルチドメインボラティリティ戦略.md"; sourceTree = "<group>"; };
+		7E94D3233006A44200A4EBE4 /* 相対性理論と電磁気学の統合的理解.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "相対性理論と電磁気学の統合的理解.md"; sourceTree = "<group>"; };
+		7E94D3243006A44200A4EBE4 /* 糖質制限とケト食の医学的評価.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "糖質制限とケト食の医学的評価.md"; sourceTree = "<group>"; };
+		7E94D3253006A44200A4EBE4 /* 腸内細菌と老化仮説のエビデンス評価.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌と老化仮説のエビデンス評価.md"; sourceTree = "<group>"; };
+		7E94D3263006A44200A4EBE4 /* 腸内細菌による糖質とアミノ酸の代謝.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌による糖質とアミノ酸の代謝.md"; sourceTree = "<group>"; };
+		7E94D3273006A44200A4EBE4 /* 邪馬台国畿内説と九州説.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "邪馬台国畿内説と九州説.md"; sourceTree = "<group>"; };
+		7E94D3283006A44200A4EBE4 /* 鉛バッテリー負荷電圧.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鉛バッテリー負荷電圧.md"; sourceTree = "<group>"; };
+		7E94D32A3006A44200A4EBE4 /* Appleプラットフォーム開発.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Appleプラットフォーム開発.md"; sourceTree = "<group>"; };
+		7E94D32B3006A44200A4EBE4 /* macOS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = macOS.md; sourceTree = "<group>"; };
+		7E94D32C3006A44200A4EBE4 /* Samba Spotlight検索基盤の全体像.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba Spotlight検索基盤の全体像.md"; sourceTree = "<group>"; };
+		7E94D32D3006A44200A4EBE4 /* ケト食と糖質制限.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と糖質制限.md"; sourceTree = "<group>"; };
+		7E94D32E3006A44200A4EBE4 /* 腸内細菌と健康寿命.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌と健康寿命.md"; sourceTree = "<group>"; };
+		7E94D3303006A44200A4EBE4 /* 2次変動の有限性.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2次変動の有限性.md"; sourceTree = "<group>"; };
+		7E94D3313006A44200A4EBE4 /* 3値通信波形.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "3値通信波形.md"; sourceTree = "<group>"; };
+		7E94D3323006A44200A4EBE4 /* 3線式リモコン通信.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "3線式リモコン通信.md"; sourceTree = "<group>"; };
+		7E94D3333006A44200A4EBE4 /* agents repo.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agents repo.md"; sourceTree = "<group>"; };
+		7E94D3343006A44200A4EBE4 /* AGENTS.md.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md.md; sourceTree = "<group>"; };
+		7E94D3353006A44200A4EBE4 /* AGENTS.md の数式表示規約.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AGENTS.md の数式表示規約.md"; sourceTree = "<group>"; };
+		7E94D3363006A44200A4EBE4 /* AI ASIC.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AI ASIC.md"; sourceTree = "<group>"; };
+		7E94D3373006A44200A4EBE4 /* AI skill.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AI skill.md"; sourceTree = "<group>"; };
+		7E94D3383006A44200A4EBE4 /* AIサブスクリプションとAPI課金.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AIサブスクリプションとAPI課金.md"; sourceTree = "<group>"; };
+		7E94D3393006A44200A4EBE4 /* AI別 skill 入口.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AI別 skill 入口.md"; sourceTree = "<group>"; };
+		7E94D33A3006A44200A4EBE4 /* Appleプラットフォーム共通化.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Appleプラットフォーム共通化.md"; sourceTree = "<group>"; };
+		7E94D33B3006A44200A4EBE4 /* Bases.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Bases.md; sourceTree = "<group>"; };
+		7E94D33C3006A44200A4EBE4 /* BCAA産生腸内細菌.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "BCAA産生腸内細菌.md"; sourceTree = "<group>"; };
+		7E94D33D3006A44200A4EBE4 /* CGLA.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CGLA.md; sourceTree = "<group>"; };
+		7E94D33E3006A44200A4EBE4 /* Claude Code skill 配置.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Claude Code skill 配置.md"; sourceTree = "<group>"; };
+		7E94D33F3006A44200A4EBE4 /* Codex の数式デリミタ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Codex の数式デリミタ.md"; sourceTree = "<group>"; };
+		7E94D3403006A44200A4EBE4 /* Codex 設定階層.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Codex 設定階層.md"; sourceTree = "<group>"; };
+		7E94D3413006A44200A4EBE4 /* Elasticsearchヒープの適正サイズ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Elasticsearchヒープの適正サイズ.md"; sourceTree = "<group>"; };
+		7E94D3423006A44200A4EBE4 /* Elasticsearch日本語検索とkuromoji形態素解析.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Elasticsearch日本語検索とkuromoji形態素解析.md"; sourceTree = "<group>"; };
+		7E94D3433006A44200A4EBE4 /* ESインデックス全削除と再構築.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ESインデックス全削除と再構築.md"; sourceTree = "<group>"; };
+		7E94D3443006A44200A4EBE4 /* ESエイリアスとインデックステンプレートによる自動付与.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ESエイリアスとインデックステンプレートによる自動付与.md"; sourceTree = "<group>"; };
+		7E94D3453006A44200A4EBE4 /* ESプラグインのDockerfile永続化.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ESプラグインのDockerfile永続化.md"; sourceTree = "<group>"; };
+		7E94D3463006A44200A4EBE4 /* ExecStartPreによるサービス起動待機.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ExecStartPreによるサービス起動待機.md"; sourceTree = "<group>"; };
+		7E94D3473006A44200A4EBE4 /* FOSとGOSのヒト血糖応答研究.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FOSとGOSのヒト血糖応答研究.md"; sourceTree = "<group>"; };
+		7E94D3483006A44200A4EBE4 /* FSCrawlerのfilenameマッピング破損.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerのfilenameマッピング破損.md"; sourceTree = "<group>"; };
+		7E94D3493006A44200A4EBE4 /* FSCrawlerのOOMと大容量ファイル対策.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerのOOMと大容量ファイル対策.md"; sourceTree = "<group>"; };
+		7E94D34A3006A44200A4EBE4 /* FSCrawlerのログ構成とlog4j2による警告抑制.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerのログ構成とlog4j2による警告抑制.md"; sourceTree = "<group>"; };
+		7E94D34B3006A44200A4EBE4 /* FSCrawlerの増分クロールと_status.json.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerの増分クロールと_status.json.md"; sourceTree = "<group>"; };
+		7E94D34C3006A44200A4EBE4 /* FSCrawlerの本文インデックスとアーカイブ二段構成.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawlerの本文インデックスとアーカイブ二段構成.md"; sourceTree = "<group>"; };
+		7E94D34D3006A44200A4EBE4 /* FSCrawler既定マッピングの上書き.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "FSCrawler既定マッピングの上書き.md"; sourceTree = "<group>"; };
+		7E94D34E3006A44200A4EBE4 /* GitHub 管理 agents.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "GitHub 管理 agents.md"; sourceTree = "<group>"; };
+		7E94D34F3006A44200A4EBE4 /* gzログを展開せず閲覧する.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "gzログを展開せず閲覧する.md"; sourceTree = "<group>"; };
+		7E94D3503006A44200A4EBE4 /* iOS Safari Web Extensionのページ内UI.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "iOS Safari Web Extensionのページ内UI.md"; sourceTree = "<group>"; };
+		7E94D3513006A44200A4EBE4 /* KV cache.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "KV cache.md"; sourceTree = "<group>"; };
+		7E94D3523006A44200A4EBE4 /* LGIT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = LGIT.md; sourceTree = "<group>"; };
+		7E94D3533006A44200A4EBE4 /* Linux Auditサブシステム.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Linux Auditサブシステム.md"; sourceTree = "<group>"; };
+		7E94D3543006A44200A4EBE4 /* log4j2のstatus属性とロガーレベルの違い.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "log4j2のstatus属性とロガーレベルの違い.md"; sourceTree = "<group>"; };
+		7E94D3553006A44200A4EBE4 /* macOSの画面まわりの時間設定.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "macOSの画面まわりの時間設定.md"; sourceTree = "<group>"; };
+		7E94D3563006A44200A4EBE4 /* MacからNASへのSSH鍵認証セットアップ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "MacからNASへのSSH鍵認証セットアップ.md"; sourceTree = "<group>"; };
+		7E94D3573006A44200A4EBE4 /* Macターミナルキー干渉回避.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Macターミナルキー干渉回避.md"; sourceTree = "<group>"; };
+		7E94D3583006A44200A4EBE4 /* MAD.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MAD.md; sourceTree = "<group>"; };
+		7E94D3593006A44200A4EBE4 /* MOC.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MOC.md; sourceTree = "<group>"; };
+		7E94D35A3006A44200A4EBE4 /* nanoテキスト一括削除.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "nanoテキスト一括削除.md"; sourceTree = "<group>"; };
+		7E94D35B3006A44200A4EBE4 /* nano高速カーソル移動.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "nano高速カーソル移動.md"; sourceTree = "<group>"; };
+		7E94D35C3006A44200A4EBE4 /* NOPASSWD sudoersを最小コマンドに限定する.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "NOPASSWD sudoersを最小コマンドに限定する.md"; sourceTree = "<group>"; };
+		7E94D35D3006A44200A4EBE4 /* Obsidian Properties.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Obsidian Properties.md"; sourceTree = "<group>"; };
+		7E94D35E3006A44200A4EBE4 /* PHGGのプレバイオティクス効果.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "PHGGのプレバイオティクス効果.md"; sourceTree = "<group>"; };
+		7E94D35F3006A44200A4EBE4 /* PHGGの用量反応.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "PHGGの用量反応.md"; sourceTree = "<group>"; };
+		7E94D3603006A44200A4EBE4 /* PrefillとDecode.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "PrefillとDecode.md"; sourceTree = "<group>"; };
+		7E94D3613006A44200A4EBE4 /* PWM調光照明回路.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "PWM調光照明回路.md"; sourceTree = "<group>"; };
+		7E94D3623006A44200A4EBE4 /* Restart=alwaysとexit 0の使い分け.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Restart=alwaysとexit 0の使い分け.md"; sourceTree = "<group>"; };
+		7E94D3633006A44200A4EBE4 /* Safari Web ExtensionとSafari App Extension.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Safari Web ExtensionとSafari App Extension.md"; sourceTree = "<group>"; };
+		7E94D3643006A44200A4EBE4 /* Safari拡張方式の実行性能.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Safari拡張方式の実行性能.md"; sourceTree = "<group>"; };
+		7E94D3653006A44200A4EBE4 /* Safari拡張開発におけるXcodeの役割.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Safari拡張開発におけるXcodeの役割.md"; sourceTree = "<group>"; };
+		7E94D3663006A44200A4EBE4 /* Samba mdssvcのSpotlightクエリ変換とkMDItemマッピング.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba mdssvcのSpotlightクエリ変換とkMDItemマッピング.md"; sourceTree = "<group>"; };
+		7E94D3673006A44200A4EBE4 /* Samba Spotlightはsmbd組み込みでvfsモジュールではない.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba Spotlightはsmbd組み込みでvfsモジュールではない.md"; sourceTree = "<group>"; };
+		7E94D3683006A44200A4EBE4 /* Samba-ES全スタック健全性確認.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba-ES全スタック健全性確認.md"; sourceTree = "<group>"; };
+		7E94D3693006A44200A4EBE4 /* Sambaを--enable-spotlightで自前ビルドする.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Sambaを--enable-spotlightで自前ビルドする.md"; sourceTree = "<group>"; };
+		7E94D36A3006A44200A4EBE4 /* SGLT1代償と尿糖排泄.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "SGLT1代償と尿糖排泄.md"; sourceTree = "<group>"; };
+		7E94D36B3006A44200A4EBE4 /* SGLT2阻害薬と低糖質条件の注意点.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "SGLT2阻害薬と低糖質条件の注意点.md"; sourceTree = "<group>"; };
+		7E94D36C3006A44200A4EBE4 /* Skill assets.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Skill assets.md"; sourceTree = "<group>"; };
+		7E94D36D3006A44200A4EBE4 /* Skill reference symlink.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Skill reference symlink.md"; sourceTree = "<group>"; };
+		7E94D36E3006A44200A4EBE4 /* Skill references.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Skill references.md"; sourceTree = "<group>"; };
+		7E94D36F3006A44200A4EBE4 /* Skill validation 環境.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Skill validation 環境.md"; sourceTree = "<group>"; };
+		7E94D3703006A44200A4EBE4 /* Skill ルーター.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Skill ルーター.md"; sourceTree = "<group>"; };
+		7E94D3713006A44200A4EBE4 /* smbdをType=notifyとforegroundでsystemd常駐させる.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "smbdをType=notifyとforegroundでsystemd常駐させる.md"; sourceTree = "<group>"; };
+		7E94D3723006A44200A4EBE4 /* spotlight backendをelasticsearchにする設定とmappings.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "spotlight backendをelasticsearchにする設定とmappings.md"; sourceTree = "<group>"; };
+		7E94D3733006A44200A4EBE4 /* Swift命名規則.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Swift命名規則.md"; sourceTree = "<group>"; };
+		7E94D3743006A44200A4EBE4 /* Templater.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Templater.md; sourceTree = "<group>"; };
+		7E94D3753006A44200A4EBE4 /* TPUとGPU.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "TPUとGPU.md"; sourceTree = "<group>"; };
+		7E94D3763006A44200A4EBE4 /* Ubuntu deb822形式とdeb-src有効化.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Ubuntu deb822形式とdeb-src有効化.md"; sourceTree = "<group>"; };
+		7E94D3773006A44200A4EBE4 /* USB外付けHDDのSMART健全性確認.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "USB外付けHDDのSMART健全性確認.md"; sourceTree = "<group>"; };
+		7E94D3783006A44200A4EBE4 /* User-level skill.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "User-level skill.md"; sourceTree = "<group>"; };
+		7E94D3793006A44200A4EBE4 /* VSCode Remote-SSHでroot所有ファイルを編集する.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "VSCode Remote-SSHでroot所有ファイルを編集する.md"; sourceTree = "<group>"; };
+		7E94D37A3006A44200A4EBE4 /* Wikilink.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Wikilink.md; sourceTree = "<group>"; };
+		7E94D37B3006A44200A4EBE4 /* Workflow 正本.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Workflow 正本.md"; sourceTree = "<group>"; };
+		7E94D37C3006A44200A4EBE4 /* Xcodeのエージェント型コーディング.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Xcodeのエージェント型コーディング.md"; sourceTree = "<group>"; };
+		7E94D37D3006A44200A4EBE4 /* YouTubeワンクリック要約Safari拡張機能.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "YouTubeワンクリック要約Safari拡張機能.md"; sourceTree = "<group>"; };
+		7E94D37E3006A44200A4EBE4 /* アッカーマンシア菌.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "アッカーマンシア菌.md"; sourceTree = "<group>"; };
+		7E94D37F3006A44200A4EBE4 /* オリゴ糖と血糖値.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "オリゴ糖と血糖値.md"; sourceTree = "<group>"; };
+		7E94D3803006A44200A4EBE4 /* オンチップメモリ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "オンチップメモリ.md"; sourceTree = "<group>"; };
+		7E94D3813006A44200A4EBE4 /* カルマーレシオ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "カルマーレシオ.md"; sourceTree = "<group>"; };
+		7E94D3823006A44200A4EBE4 /* グアー豆食物繊維.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "グアー豆食物繊維.md"; sourceTree = "<group>"; };
+		7E94D3833006A44200A4EBE4 /* クエン酸カリウム.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "クエン酸カリウム.md"; sourceTree = "<group>"; };
+		7E94D3843006A44200A4EBE4 /* クエン酸カリウムの用量設計.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "クエン酸カリウムの用量設計.md"; sourceTree = "<group>"; };
+		7E94D3853006A44200A4EBE4 /* グルタミン酸系異常と精神疾患.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "グルタミン酸系異常と精神疾患.md"; sourceTree = "<group>"; };
+		7E94D3863006A44200A4EBE4 /* ケトアシドーシスの治療.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケトアシドーシスの治療.md"; sourceTree = "<group>"; };
+		7E94D3873006A44200A4EBE4 /* ケト食と精神疾患.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と精神疾患.md"; sourceTree = "<group>"; };
+		7E94D3883006A44200A4EBE4 /* ケト食と脂質の質.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と脂質の質.md"; sourceTree = "<group>"; };
+		7E94D3893006A44200A4EBE4 /* ケト食と腎結石.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と腎結石.md"; sourceTree = "<group>"; };
+		7E94D38A3006A44200A4EBE4 /* ケト食と骨代謝.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と骨代謝.md"; sourceTree = "<group>"; };
+		7E94D38B3006A44200A4EBE4 /* ケト食と高次脳機能.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食と高次脳機能.md"; sourceTree = "<group>"; };
+		7E94D38C3006A44200A4EBE4 /* ケト食の抗炎症仮説.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食の抗炎症仮説.md"; sourceTree = "<group>"; };
+		7E94D38D3006A44200A4EBE4 /* ケト食の抗老化仮説.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食の抗老化仮説.md"; sourceTree = "<group>"; };
+		7E94D38E3006A44200A4EBE4 /* ケト食の神経代謝機序.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食の神経代謝機序.md"; sourceTree = "<group>"; };
+		7E94D38F3006A44200A4EBE4 /* ケト食の長期副作用.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケト食の長期副作用.md"; sourceTree = "<group>"; };
+		7E94D3903006A44200A4EBE4 /* ケリー基準.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ケリー基準.md"; sourceTree = "<group>"; };
+		7E94D3913006A44200A4EBE4 /* コイルのリアクタンス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "コイルのリアクタンス.md"; sourceTree = "<group>"; };
+		7E94D3923006A44200A4EBE4 /* コマンドラインによる確実なファイルコピー.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "コマンドラインによる確実なファイルコピー.md"; sourceTree = "<group>"; };
+		7E94D3933006A44200A4EBE4 /* サルフェーション回復充電.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "サルフェーション回復充電.md"; sourceTree = "<group>"; };
+		7E94D3943006A44200A4EBE4 /* シンバイオティクスと定着.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "シンバイオティクスと定着.md"; sourceTree = "<group>"; };
+		7E94D3953006A44200A4EBE4 /* ダウンロード途中ファイルのインデックス除外.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ダウンロード途中ファイルのインデックス除外.md"; sourceTree = "<group>"; };
+		7E94D3963006A44200A4EBE4 /* ダパグリフロジンの尿糖排泄量.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ダパグリフロジンの尿糖排泄量.md"; sourceTree = "<group>"; };
+		7E94D3973006A44200A4EBE4 /* ダパグリフロジンの用量反応とプラトー.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ダパグリフロジンの用量反応とプラトー.md"; sourceTree = "<group>"; };
+		7E94D3983006A44200A4EBE4 /* ディスク入出力エラーのメディア不良とリンク障害の切り分け.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ディスク入出力エラーのメディア不良とリンク障害の切り分け.md"; sourceTree = "<group>"; };
+		7E94D3993006A44200A4EBE4 /* デフォルト・モード・ネットワーク.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "デフォルト・モード・ネットワーク.md"; sourceTree = "<group>"; };
+		7E94D39A3006A44200A4EBE4 /* ドローダウン制限レバレッジモデル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ドローダウン制限レバレッジモデル.md"; sourceTree = "<group>"; };
+		7E94D39B3006A44200A4EBE4 /* ナブラ・クロス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ナブラ・クロス.md"; sourceTree = "<group>"; };
+		7E94D39C3006A44200A4EBE4 /* ナブラ・ドットと電荷.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ナブラ・ドットと電荷.md"; sourceTree = "<group>"; };
+		7E94D39D3006A44200A4EBE4 /* バックリンク.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "バックリンク.md"; sourceTree = "<group>"; };
+		7E94D39E3006A44200A4EBE4 /* パプアニューギニア高地民の低タンパク適応.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "パプアニューギニア高地民の低タンパク適応.md"; sourceTree = "<group>"; };
+		7E94D39F3006A44200A4EBE4 /* ヒト腸内細菌の窒素固定.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ヒト腸内細菌の窒素固定.md"; sourceTree = "<group>"; };
+		7E94D3A03006A44200A4EBE4 /* ファイル名検索のためのアナライザ設計.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ファイル名検索のためのアナライザ設計.md"; sourceTree = "<group>"; };
+		7E94D3A13006A44200A4EBE4 /* ブラウン運動の構成.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ブラウン運動の構成.md"; sourceTree = "<group>"; };
+		7E94D3A23006A44200A4EBE4 /* プレバイオティクスとプロバイオティクス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "プレバイオティクスとプロバイオティクス.md"; sourceTree = "<group>"; };
+		7E94D3A33006A44200A4EBE4 /* プロバイオティクスの定着性.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "プロバイオティクスの定着性.md"; sourceTree = "<group>"; };
+		7E94D3A43006A44200A4EBE4 /* ベクトル場.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ベクトル場.md"; sourceTree = "<group>"; };
+		7E94D3A53006A44200A4EBE4 /* ベクトル解析.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ベクトル解析.md"; sourceTree = "<group>"; };
+		7E94D3A63006A44200A4EBE4 /* ボラティリティ・クラスタリング.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ボラティリティ・クラスタリング.md"; sourceTree = "<group>"; };
+		7E94D3A73006A44200A4EBE4 /* ボラティリティ・ドラッグ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ボラティリティ・ドラッグ.md"; sourceTree = "<group>"; };
+		7E94D3A83006A44200A4EBE4 /* マクスウェル方程式.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "マクスウェル方程式.md"; sourceTree = "<group>"; };
+		7E94D3A93006A44200A4EBE4 /* ループ面積.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ループ面積.md"; sourceTree = "<group>"; };
+		7E94D3AA3006A44200A4EBE4 /* レバレッジ解消.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "レバレッジ解消.md"; sourceTree = "<group>"; };
+		7E94D3AB3006A44200A4EBE4 /* 一大率と狗奴国の考古学的解釈.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "一大率と狗奴国の考古学的解釈.md"; sourceTree = "<group>"; };
+		7E94D3AC3006A44200A4EBE4 /* 三角縁神獣鏡の国産・渡来工人説.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "三角縁神獣鏡の国産・渡来工人説.md"; sourceTree = "<group>"; };
+		7E94D3AD3006A44200A4EBE4 /* 低糖質伝統食と精神疾患.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "低糖質伝統食と精神疾患.md"; sourceTree = "<group>"; };
+		7E94D3AE3006A44200A4EBE4 /* 健康寿命に対する食事パターンのエビデンス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "健康寿命に対する食事パターンのエビデンス.md"; sourceTree = "<group>"; };
+		7E94D3AF3006A44200A4EBE4 /* 再現期間の誤読.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "再現期間の誤読.md"; sourceTree = "<group>"; };
+		7E94D3B03006A44200A4EBE4 /* 出力インピーダンス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "出力インピーダンス.md"; sourceTree = "<group>"; };
+		7E94D3B13006A44200A4EBE4 /* 分散ローカルメモリ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "分散ローカルメモリ.md"; sourceTree = "<group>"; };
+		7E94D3B23006A44200A4EBE4 /* 剛体回転.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "剛体回転.md"; sourceTree = "<group>"; };
+		7E94D3B33006A44200A4EBE4 /* 加糖ヨーグルトの後発酵.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "加糖ヨーグルトの後発酵.md"; sourceTree = "<group>"; };
+		7E94D3B43006A44200A4EBE4 /* 卑弥呼と箸墓の確率論的評価.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "卑弥呼と箸墓の確率論的評価.md"; sourceTree = "<group>"; };
+		7E94D3B53006A44200A4EBE4 /* 単一プレバイオティクスと混合プレバイオティクス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "単一プレバイオティクスと混合プレバイオティクス.md"; sourceTree = "<group>"; };
+		7E94D3B63006A44200A4EBE4 /* 危機レジーム.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "危機レジーム.md"; sourceTree = "<group>"; };
+		7E94D3B73006A44200A4EBE4 /* 右ねじの法則.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "右ねじの法則.md"; sourceTree = "<group>"; };
+		7E94D3B83006A44200A4EBE4 /* 同笵鏡と踏み返し.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "同笵鏡と踏み返し.md"; sourceTree = "<group>"; };
+		7E94D3B93006A44200A4EBE4 /* 外積.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "外積.md"; sourceTree = "<group>"; };
+		7E94D3BA3006A44200A4EBE4 /* 孤食と健康寿命.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "孤食と健康寿命.md"; sourceTree = "<group>"; };
+		7E94D3BB3006A44200A4EBE4 /* 学習と推論.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "学習と推論.md"; sourceTree = "<group>"; };
+		7E94D3BC3006A44200A4EBE4 /* 宇宙膨張と電磁気力.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "宇宙膨張と電磁気力.md"; sourceTree = "<group>"; };
+		7E94D3BD3006A44200A4EBE4 /* 尿糖排泄の濾過負荷モデル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "尿糖排泄の濾過負荷モデル.md"; sourceTree = "<group>"; };
+		7E94D3BE3006A44200A4EBE4 /* 市場ジャンプ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "市場ジャンプ.md"; sourceTree = "<group>"; };
+		7E94D3BF3006A44200A4EBE4 /* 微分演算子.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "微分演算子.md"; sourceTree = "<group>"; };
+		7E94D3C03006A44200A4EBE4 /* 抗生物質リセットと腸内細菌の再構築.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "抗生物質リセットと腸内細菌の再構築.md"; sourceTree = "<group>"; };
+		7E94D3C13006A44200A4EBE4 /* 拡散係数.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "拡散係数.md"; sourceTree = "<group>"; };
+		7E94D3C23006A44200A4EBE4 /* 接点ポートフォリオ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "接点ポートフォリオ.md"; sourceTree = "<group>"; };
+		7E94D3C33006A44200A4EBE4 /* 推論のデータ移動.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "推論のデータ移動.md"; sourceTree = "<group>"; };
+		7E94D3C43006A44200A4EBE4 /* 推論専用チップ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "推論専用チップ.md"; sourceTree = "<group>"; };
+		7E94D3C53006A44200A4EBE4 /* 日本における糖質制限批判.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "日本における糖質制限批判.md"; sourceTree = "<group>"; };
+		7E94D3C63006A44200A4EBE4 /* 日本人の健康寿命と腸内細菌.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "日本人の健康寿命と腸内細菌.md"; sourceTree = "<group>"; };
+		7E94D3C73006A44200A4EBE4 /* 朝食と時間制限食.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "朝食と時間制限食.md"; sourceTree = "<group>"; };
+		7E94D3C83006A44200A4EBE4 /* 期待値記号.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "期待値記号.md"; sourceTree = "<group>"; };
+		7E94D3C93006A44200A4EBE4 /* 栄養性ケトーシスとケトアシドーシス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "栄養性ケトーシスとケトアシドーシス.md"; sourceTree = "<group>"; };
+		7E94D3CA3006A44200A4EBE4 /* 株式リターンのファットテール.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "株式リターンのファットテール.md"; sourceTree = "<group>"; };
+		7E94D3CB3006A44200A4EBE4 /* 殉葬記述と埴輪起源説話.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "殉葬記述と埴輪起源説話.md"; sourceTree = "<group>"; };
+		7E94D3CC3006A44200A4EBE4 /* 水溶性食物繊維と不溶性食物繊維.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "水溶性食物繊維と不溶性食物繊維.md"; sourceTree = "<group>"; };
+		7E94D3CD3006A44200A4EBE4 /* 流動性の消失.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "流動性の消失.md"; sourceTree = "<group>"; };
+		7E94D3CE3006A44200A4EBE4 /* 炭素14年代測定のリザーバー効果.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "炭素14年代測定のリザーバー効果.md"; sourceTree = "<group>"; };
+		7E94D3CF3006A44200A4EBE4 /* 狩猟採集民の糖質摂取量.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "狩猟採集民の糖質摂取量.md"; sourceTree = "<group>"; };
+		7E94D3D03006A44200A4EBE4 /* 百寿者の腸内細菌と胆汁酸.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "百寿者の腸内細菌と胆汁酸.md"; sourceTree = "<group>"; };
+		7E94D3D13006A44200A4EBE4 /* 短鎖脂肪酸と食物繊維.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "短鎖脂肪酸と食物繊維.md"; sourceTree = "<group>"; };
+		7E94D3D23006A44200A4EBE4 /* 磁界とローレンツ収縮.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "磁界とローレンツ収縮.md"; sourceTree = "<group>"; };
+		7E94D3D33006A44200A4EBE4 /* 空間の密度と一般相対論.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "空間の密度と一般相対論.md"; sourceTree = "<group>"; };
+		7E94D3D43006A44200A4EBE4 /* 箸墓古墳.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "箸墓古墳.md"; sourceTree = "<group>"; };
+		7E94D3D53006A44200A4EBE4 /* 糖質制限の臨床エビデンス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "糖質制限の臨床エビデンス.md"; sourceTree = "<group>"; };
+		7E94D3D63006A44200A4EBE4 /* 糖質制限研究の大規模試験.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "糖質制限研究の大規模試験.md"; sourceTree = "<group>"; };
+		7E94D3D73006A44200A4EBE4 /* 糖質摂取量と尿糖排泄量の非比例性.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "糖質摂取量と尿糖排泄量の非比例性.md"; sourceTree = "<group>"; };
+		7E94D3D83006A44200A4EBE4 /* 糖質摂取量別の尿糖排泄シミュレーション.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "糖質摂取量別の尿糖排泄シミュレーション.md"; sourceTree = "<group>"; };
+		7E94D3D93006A44200A4EBE4 /* 纒向遺跡.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "纒向遺跡.md"; sourceTree = "<group>"; };
+		7E94D3DA3006A44200A4EBE4 /* 脳型計算.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "脳型計算.md"; sourceTree = "<group>"; };
+		7E94D3DB3006A44200A4EBE4 /* 腸内尿素窒素サルベージ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内尿素窒素サルベージ.md"; sourceTree = "<group>"; };
+		7E94D3DC3006A44200A4EBE4 /* 腸内細菌と老化仮説.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌と老化仮説.md"; sourceTree = "<group>"; };
+		7E94D3DD3006A44200A4EBE4 /* 腸内細菌による単糖消費と血糖値.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌による単糖消費と血糖値.md"; sourceTree = "<group>"; };
+		7E94D3DE3006A44200A4EBE4 /* 腸内細菌による必須アミノ酸供給.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌による必須アミノ酸供給.md"; sourceTree = "<group>"; };
+		7E94D3DF3006A44200A4EBE4 /* 腸内細菌介入の因果推論.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌介入の因果推論.md"; sourceTree = "<group>"; };
+		7E94D3E03006A44200A4EBE4 /* 腸内細菌叢を長期的に変える食事戦略.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌叢を長期的に変える食事戦略.md"; sourceTree = "<group>"; };
+		7E94D3E13006A44200A4EBE4 /* 腸内細菌移植と若返り.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "腸内細菌移植と若返り.md"; sourceTree = "<group>"; };
+		7E94D3E23006A44200A4EBE4 /* 自前ビルドsmbdで既存passdbを再利用するsmb.conf設定.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "自前ビルドsmbdで既存passdbを再利用するsmb.conf設定.md"; sourceTree = "<group>"; };
+		7E94D3E33006A44200A4EBE4 /* 角速度.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "角速度.md"; sourceTree = "<group>"; };
+		7E94D3E43006A44200A4EBE4 /* 邪馬台国論争の争点構造.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "邪馬台国論争の争点構造.md"; sourceTree = "<group>"; };
+		7E94D3E53006A44200A4EBE4 /* 鉛バッテリーの内部抵抗.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鉛バッテリーの内部抵抗.md"; sourceTree = "<group>"; };
+		7E94D3E63006A44200A4EBE4 /* 鉛バッテリーの負荷時電圧降下.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鉛バッテリーの負荷時電圧降下.md"; sourceTree = "<group>"; };
+		7E94D3E73006A44200A4EBE4 /* 鉛バッテリーの負荷試験基準.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鉛バッテリーの負荷試験基準.md"; sourceTree = "<group>"; };
+		7E94D3E83006A44200A4EBE4 /* 鉛同位体比分析.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鉛同位体比分析.md"; sourceTree = "<group>"; };
+		7E94D3E93006A44200A4EBE4 /* 陵墓治定と前近代の古墳調査.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "陵墓治定と前近代の古墳調査.md"; sourceTree = "<group>"; };
+		7E94D3EA3006A44200A4EBE4 /* 難消化性オリゴ糖の小腸非吸収機構.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "難消化性オリゴ糖の小腸非吸収機構.md"; sourceTree = "<group>"; };
+		7E94D3EB3006A44200A4EBE4 /* 難消化性糖質からのエネルギー回収.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "難消化性糖質からのエネルギー回収.md"; sourceTree = "<group>"; };
+		7E94D3EC3006A44200A4EBE4 /* 電源デカップリング.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "電源デカップリング.md"; sourceTree = "<group>"; };
+		7E94D3ED3006A44200A4EBE4 /* 電源リップル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "電源リップル.md"; sourceTree = "<group>"; };
+		7E94D3EE3006A44200A4EBE4 /* 電源発振.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "電源発振.md"; sourceTree = "<group>"; };
+		7E94D3EF3006A44200A4EBE4 /* 食品由来食物繊維とサプリメント.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "食品由来食物繊維とサプリメント.md"; sourceTree = "<group>"; };
+		7E94D3F03006A44200A4EBE4 /* 高齢期のタンパク質と筋肉維持.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "高齢期のタンパク質と筋肉維持.md"; sourceTree = "<group>"; };
+		7E94D3F23006A44200A4EBE4 /* 2026-06-15.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-15.md"; sourceTree = "<group>"; };
+		7E94D3F33006A44200A4EBE4 /* 2026-06-16.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-16.md"; sourceTree = "<group>"; };
+		7E94D3F43006A44200A4EBE4 /* 2026-06-17.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-17.md"; sourceTree = "<group>"; };
+		7E94D3F53006A44200A4EBE4 /* 2026-06-18.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-18.md"; sourceTree = "<group>"; };
+		7E94D3F63006A44200A4EBE4 /* 2026-06-19.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-19.md"; sourceTree = "<group>"; };
+		7E94D3F73006A44200A4EBE4 /* 2026-06-24.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-24.md"; sourceTree = "<group>"; };
+		7E94D3F83006A44200A4EBE4 /* 2026-06-29.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-29.md"; sourceTree = "<group>"; };
+		7E94D3F93006A44200A4EBE4 /* 2026-06-30.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "2026-06-30.md"; sourceTree = "<group>"; };
+		7E94D3FB3006A44200A4EBE4 /* AI環境構築運用_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "AI環境構築運用_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D3FC3006A44200A4EBE4 /* CONTRIBUTING.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CONTRIBUTING.md; sourceTree = "<group>"; };
+		7E94D3FD3006A44200A4EBE4 /* GitHub_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "GitHub_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D3FE3006A44200A4EBE4 /* MAGIシステム構築運用_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "MAGIシステム構築運用_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D3FF3006A44200A4EBE4 /* Raycast検索インデックス構築_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Raycast検索インデックス構築_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D4003006A44200A4EBE4 /* Samba_Spotlight_Elasticsearch_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Samba_Spotlight_Elasticsearch_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D4013006A44200A4EBE4 /* Ubuntuサーバー管理_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Ubuntuサーバー管理_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D4023006A44200A4EBE4 /* VS-Code_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "VS-Code_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D4033006A44200A4EBE4 /* キーボードファームウェア構築_マニュアル.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "キーボードファームウェア構築_マニュアル.md"; sourceTree = "<group>"; };
+		7E94D4053006A44200A4EBE4 /* concept-template.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "concept-template.md"; sourceTree = "<group>"; };
+		7E94D4063006A44200A4EBE4 /* daily-template.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "daily-template.md"; sourceTree = "<group>"; };
+		7E94D4083006A44200A4EBE4 /* Appleプラットフォーム開発.svg */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Appleプラットフォーム開発.svg"; sourceTree = "<group>"; };
+		7E94D4093006A44200A4EBE4 /* Samba-Spotlight-システム全体像.svg */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Samba-Spotlight-システム全体像.svg"; sourceTree = "<group>"; };
+		7E94D40B3006A44200A4EBE4 /* Quantストラテジーを15分だけ進める.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Quantストラテジーを15分だけ進める.md"; sourceTree = "<group>"; };
+		7E94D40C3006A44200A4EBE4 /* Rustの勉強を15分する.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Rustの勉強を15分する.md"; sourceTree = "<group>"; };
+		7E94D40D3006A44200A4EBE4 /* シーツ洗濯.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "シーツ洗濯.md"; sourceTree = "<group>"; };
+		7E94D40E3006A44200A4EBE4 /* タケダの書類.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "タケダの書類.md"; sourceTree = "<group>"; };
+		7E94D40F3006A44200A4EBE4 /* トイレ掃除.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "トイレ掃除.md"; sourceTree = "<group>"; };
+		7E94D4103006A44200A4EBE4 /* ファイザー株手続き.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ファイザー株手続き.md"; sourceTree = "<group>"; };
+		7E94D4113006A44200A4EBE4 /* マイナンバーカード＠浦安市猫実1-1-1 浦安市役所 １階 市民課.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "マイナンバーカード＠浦安市猫実1-1-1 浦安市役所 １階 市民課.md"; sourceTree = "<group>"; };
+		7E94D4123006A44200A4EBE4 /* 今日は飲み会 バス.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "今日は飲み会 バス.md"; sourceTree = "<group>"; };
+		7E94D4133006A44200A4EBE4 /* 令和2年分確定申告の書類.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和2年分確定申告の書類.md"; sourceTree = "<group>"; };
+		7E94D4143006A44200A4EBE4 /* 令和3年分確定申告.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和3年分確定申告.md"; sourceTree = "<group>"; };
+		7E94D4153006A44200A4EBE4 /* 令和4年分確定申告.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和4年分確定申告.md"; sourceTree = "<group>"; };
+		7E94D4163006A44200A4EBE4 /* 令和5年分確定申告.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和5年分確定申告.md"; sourceTree = "<group>"; };
+		7E94D4173006A44200A4EBE4 /* 令和6年分確定申告.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和6年分確定申告.md"; sourceTree = "<group>"; };
+		7E94D4183006A44200A4EBE4 /* 令和7年分確定申告.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "令和7年分確定申告.md"; sourceTree = "<group>"; };
+		7E94D4193006A44200A4EBE4 /* 健康保険の手続き.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "健康保険の手続き.md"; sourceTree = "<group>"; };
+		7E94D41A3006A44200A4EBE4 /* 姐さん達と呑み会.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "姐さん達と呑み会.md"; sourceTree = "<group>"; };
+		7E94D41B3006A44200A4EBE4 /* 就職活動、LinkedIn・メール整理、エージェントへ連絡.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "就職活動、LinkedIn・メール整理、エージェントへ連絡.md"; sourceTree = "<group>"; };
+		7E94D41C3006A44200A4EBE4 /* 年金の手続き.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "年金の手続き.md"; sourceTree = "<group>"; };
+		7E94D41D3006A44200A4EBE4 /* 庭の消毒と剪定.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "庭の消毒と剪定.md"; sourceTree = "<group>"; };
+		7E94D41E3006A44200A4EBE4 /* 弁護士に書類を送る.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "弁護士に書類を送る.md"; sourceTree = "<group>"; };
+		7E94D41F3006A44200A4EBE4 /* 数学読本1を15分勉強する.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "数学読本1を15分勉強する.md"; sourceTree = "<group>"; };
+		7E94D4203006A44200A4EBE4 /* 浦安市税.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "浦安市税.md"; sourceTree = "<group>"; };
+		7E94D4213006A44200A4EBE4 /* 自動車税支払い.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "自動車税支払い.md"; sourceTree = "<group>"; };
+		7E94D4223006A44200A4EBE4 /* 薬の整理をしよう.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "薬の整理をしよう.md"; sourceTree = "<group>"; };
+		7E94D4233006A44200A4EBE4 /* 資源ごみ.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "資源ごみ.md"; sourceTree = "<group>"; };
+		7E94D4243006A44200A4EBE4 /* 車のバッテリー購入しよう.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "車のバッテリー購入しよう.md"; sourceTree = "<group>"; };
+		7E94D4253006A44200A4EBE4 /* 運動.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "運動.md"; sourceTree = "<group>"; };
+		7E94D4263006A44200A4EBE4 /* 部屋を片付けよう.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "部屋を片付けよう.md"; sourceTree = "<group>"; };
+		7E94D4273006A44200A4EBE4 /* 電気代カード払い.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "電気代カード払い.md"; sourceTree = "<group>"; };
+		7E94D4293006A44200A4EBE4 /* agenda-default.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "agenda-default.base"; sourceTree = "<group>"; };
+		7E94D42A3006A44200A4EBE4 /* calendar-default.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "calendar-default.base"; sourceTree = "<group>"; };
+		7E94D42B3006A44200A4EBE4 /* kanban-default.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "kanban-default.base"; sourceTree = "<group>"; };
+		7E94D42C3006A44200A4EBE4 /* mini-calendar-default.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "mini-calendar-default.base"; sourceTree = "<group>"; };
+		7E94D42D3006A44200A4EBE4 /* pomodoro-stats.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "pomodoro-stats.base"; sourceTree = "<group>"; };
+		7E94D42E3006A44200A4EBE4 /* relationships.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = relationships.base; sourceTree = "<group>"; };
+		7E94D42F3006A44200A4EBE4 /* tasks-default.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "tasks-default.base"; sourceTree = "<group>"; };
+		7E94D4313006A44200A4EBE4 /* Start Here.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Start Here.md"; sourceTree = "<group>"; };
+		7E94D4333006A44200A4EBE4 /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
+		7E94D4343006A44200A4EBE4 /* Created date.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Created date.base"; sourceTree = "<group>"; };
+		7E94D4353006A44200A4EBE4 /* Domains & tags.base */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Domains & tags.base"; sourceTree = "<group>"; };
+		7E94D4363006A44200A4EBE4 /* Untitled Kanban.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "Untitled Kanban.md"; sourceTree = "<group>"; };
+		7E94D4383006B71300A4EBE4 /* IMPLEMENTATION_PLAN.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = IMPLEMENTATION_PLAN.md; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7E94D2963006A32200A4EBE4 /* Exceptions for "Shared (App)" folder in "YouYakuTube (iOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"/Localized: Resources/Main.html",
+				Assets.xcassets,
+				Resources/Icon.png,
+				Resources/Script.js,
+				Resources/Style.css,
+				ViewController.swift,
+			);
+			target = 7E94D24A3006A32200A4EBE4 /* YouYakuTube (iOS) */;
+		};
+		7E94D29A3006A32200A4EBE4 /* Exceptions for "iOS (Extension)" folder in "YouYakuTube Extension (iOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */;
+		};
+		7E94D29F3006A32200A4EBE4 /* Exceptions for "iOS (App)" folder in "YouYakuTube (iOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7E94D24A3006A32200A4EBE4 /* YouYakuTube (iOS) */;
+		};
+		7E94D2A03006A32200A4EBE4 /* Exceptions for "Shared (App)" folder in "YouYakuTube (macOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"/Localized: Resources/Main.html",
+				Assets.xcassets,
+				Resources/Icon.png,
+				Resources/Script.js,
+				Resources/Style.css,
+				ViewController.swift,
+			);
+			target = 7E94D25C3006A32200A4EBE4 /* YouYakuTube (macOS) */;
+		};
+		7E94D2A43006A32200A4EBE4 /* Exceptions for "macOS (Extension)" folder in "YouYakuTube Extension (macOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7E94D2713006A32200A4EBE4 /* YouYakuTube Extension (macOS) */;
+		};
+		7E94D2A93006A32200A4EBE4 /* Exceptions for "Shared (Extension)" folder in "YouYakuTube Extension (iOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Resources/_locales,
+				Resources/background.js,
+				Resources/content.js,
+				Resources/images,
+				Resources/manifest.json,
+				Resources/popup.css,
+				Resources/popup.html,
+				Resources/popup.js,
+				SafariWebExtensionHandler.swift,
+			);
+			target = 7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */;
+		};
+		7E94D2AA3006A32200A4EBE4 /* Exceptions for "Shared (Extension)" folder in "YouYakuTube Extension (macOS)" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Resources/_locales,
+				Resources/background.js,
+				Resources/content.js,
+				Resources/images,
+				Resources/manifest.json,
+				Resources/popup.css,
+				Resources/popup.html,
+				Resources/popup.js,
+				SafariWebExtensionHandler.swift,
+			);
+			target = 7E94D2713006A32200A4EBE4 /* YouYakuTube Extension (macOS) */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		7E94D2333006A31F00A4EBE4 /* Shared (App) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E94D2963006A32200A4EBE4 /* Exceptions for "Shared (App)" folder in "YouYakuTube (iOS)" target */,
+				7E94D2A03006A32200A4EBE4 /* Exceptions for "Shared (App)" folder in "YouYakuTube (macOS)" target */,
+			);
+			path = "Shared (App)";
+			sourceTree = "<group>";
+		};
+		7E94D23C3006A32200A4EBE4 /* Shared (Extension) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E94D2A93006A32200A4EBE4 /* Exceptions for "Shared (Extension)" folder in "YouYakuTube Extension (iOS)" target */,
+				7E94D2AA3006A32200A4EBE4 /* Exceptions for "Shared (Extension)" folder in "YouYakuTube Extension (macOS)" target */,
+			);
+			explicitFolders = (
+				Resources/_locales,
+				Resources/images,
+			);
+			path = "Shared (Extension)";
+			sourceTree = "<group>";
+		};
+		7E94D24D3006A32200A4EBE4 /* iOS (App) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E94D29F3006A32200A4EBE4 /* Exceptions for "iOS (App)" folder in "YouYakuTube (iOS)" target */,
+			);
+			path = "iOS (App)";
+			sourceTree = "<group>";
+		};
+		7E94D25E3006A32200A4EBE4 /* macOS (App) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "macOS (App)";
+			sourceTree = "<group>";
+		};
+		7E94D26C3006A32200A4EBE4 /* iOS (Extension) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E94D29A3006A32200A4EBE4 /* Exceptions for "iOS (Extension)" folder in "YouYakuTube Extension (iOS)" target */,
+			);
+			path = "iOS (Extension)";
+			sourceTree = "<group>";
+		};
+		7E94D2763006A32200A4EBE4 /* macOS (Extension) */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E94D2A43006A32200A4EBE4 /* Exceptions for "macOS (Extension)" folder in "YouYakuTube Extension (macOS)" target */,
+			);
+			path = "macOS (Extension)";
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7E94D2483006A32200A4EBE4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D25A3006A32200A4EBE4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2653006A32200A4EBE4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D26F3006A32200A4EBE4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7E94D22E3006A31F00A4EBE4 = {
+			isa = PBXGroup;
+			children = (
+				7E94D2333006A31F00A4EBE4 /* Shared (App) */,
+				7E94D23C3006A32200A4EBE4 /* Shared (Extension) */,
+				7E94D24D3006A32200A4EBE4 /* iOS (App) */,
+				7E94D25E3006A32200A4EBE4 /* macOS (App) */,
+				7E94D26C3006A32200A4EBE4 /* iOS (Extension) */,
+				7E94D2763006A32200A4EBE4 /* macOS (Extension) */,
+				7E94D24C3006A32200A4EBE4 /* Products */,
+				7E94D4373006A44200A4EBE4 /* knowledge-base */,
+				7E94D4383006B71300A4EBE4 /* IMPLEMENTATION_PLAN.md */,
+			);
+			sourceTree = "<group>";
+		};
+		7E94D24C3006A32200A4EBE4 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D24B3006A32200A4EBE4 /* YouYakuTube.app */,
+				7E94D25D3006A32200A4EBE4 /* YouYakuTube.app */,
+				7E94D2683006A32200A4EBE4 /* YouYakuTube Extension.appex */,
+				7E94D2723006A32200A4EBE4 /* YouYakuTube Extension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7E94D2AE3006A44200A4EBE4 /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2AD3006A44200A4EBE4 /* settings.local.json */,
+			);
+			path = .claude;
+			sourceTree = "<group>";
+		};
+		7E94D2B23006A44200A4EBE4 /* buttons */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2AF3006A44200A4EBE4 /* main.js */,
+				7E94D2B03006A44200A4EBE4 /* manifest.json */,
+				7E94D2B13006A44200A4EBE4 /* styles.css */,
+			);
+			path = buttons;
+			sourceTree = "<group>";
+		};
+		7E94D2B73006A44200A4EBE4 /* journal-review */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2B33006A44200A4EBE4 /* data.json */,
+				7E94D2B43006A44200A4EBE4 /* main.js */,
+				7E94D2B53006A44200A4EBE4 /* manifest.json */,
+				7E94D2B63006A44200A4EBE4 /* styles.css */,
+			);
+			path = "journal-review";
+			sourceTree = "<group>";
+		};
+		7E94D2BC3006A44200A4EBE4 /* journals */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2B83006A44200A4EBE4 /* data.json */,
+				7E94D2B93006A44200A4EBE4 /* main.js */,
+				7E94D2BA3006A44200A4EBE4 /* manifest.json */,
+				7E94D2BB3006A44200A4EBE4 /* styles.css */,
+			);
+			path = journals;
+			sourceTree = "<group>";
+		};
+		7E94D2BF3006A44200A4EBE4 /* obsidian-advanced-uri */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2BD3006A44200A4EBE4 /* main.js */,
+				7E94D2BE3006A44200A4EBE4 /* manifest.json */,
+			);
+			path = "obsidian-advanced-uri";
+			sourceTree = "<group>";
+		};
+		7E94D2C53006A44200A4EBE4 /* obsidian-git */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2C03006A44200A4EBE4 /* data.json */,
+				7E94D2C13006A44200A4EBE4 /* main.js */,
+				7E94D2C23006A44200A4EBE4 /* manifest.json */,
+				7E94D2C33006A44200A4EBE4 /* obsidian_askpass.sh */,
+				7E94D2C43006A44200A4EBE4 /* styles.css */,
+			);
+			path = "obsidian-git";
+			sourceTree = "<group>";
+		};
+		7E94D2C93006A44200A4EBE4 /* obsidian-kanban */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2C63006A44200A4EBE4 /* main.js */,
+				7E94D2C73006A44200A4EBE4 /* manifest.json */,
+				7E94D2C83006A44200A4EBE4 /* styles.css */,
+			);
+			path = "obsidian-kanban";
+			sourceTree = "<group>";
+		};
+		7E94D2CE3006A44200A4EBE4 /* obsidian-minimal-settings */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2CA3006A44200A4EBE4 /* data.json */,
+				7E94D2CB3006A44200A4EBE4 /* main.js */,
+				7E94D2CC3006A44200A4EBE4 /* manifest.json */,
+				7E94D2CD3006A44200A4EBE4 /* styles.css */,
+			);
+			path = "obsidian-minimal-settings";
+			sourceTree = "<group>";
+		};
+		7E94D2D33006A44200A4EBE4 /* obsidian-style-settings */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2CF3006A44200A4EBE4 /* data.json */,
+				7E94D2D03006A44200A4EBE4 /* main.js */,
+				7E94D2D13006A44200A4EBE4 /* manifest.json */,
+				7E94D2D23006A44200A4EBE4 /* styles.css */,
+			);
+			path = "obsidian-style-settings";
+			sourceTree = "<group>";
+		};
+		7E94D2D83006A44200A4EBE4 /* obsidian-tasks-plugin */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2D43006A44200A4EBE4 /* data.json */,
+				7E94D2D53006A44200A4EBE4 /* main.js */,
+				7E94D2D63006A44200A4EBE4 /* manifest.json */,
+				7E94D2D73006A44200A4EBE4 /* styles.css */,
+			);
+			path = "obsidian-tasks-plugin";
+			sourceTree = "<group>";
+		};
+		7E94D2DD3006A44200A4EBE4 /* tasknotes */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2D93006A44200A4EBE4 /* data.json */,
+				7E94D2DA3006A44200A4EBE4 /* main.js */,
+				7E94D2DB3006A44200A4EBE4 /* manifest.json */,
+				7E94D2DC3006A44200A4EBE4 /* styles.css */,
+			);
+			path = tasknotes;
+			sourceTree = "<group>";
+		};
+		7E94D2E23006A44200A4EBE4 /* templater-obsidian */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2DE3006A44200A4EBE4 /* data.json */,
+				7E94D2DF3006A44200A4EBE4 /* main.js */,
+				7E94D2E03006A44200A4EBE4 /* manifest.json */,
+				7E94D2E13006A44200A4EBE4 /* styles.css */,
+			);
+			path = "templater-obsidian";
+			sourceTree = "<group>";
+		};
+		7E94D2E33006A44200A4EBE4 /* plugins */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2B23006A44200A4EBE4 /* buttons */,
+				7E94D2B73006A44200A4EBE4 /* journal-review */,
+				7E94D2BC3006A44200A4EBE4 /* journals */,
+				7E94D2BF3006A44200A4EBE4 /* obsidian-advanced-uri */,
+				7E94D2C53006A44200A4EBE4 /* obsidian-git */,
+				7E94D2C93006A44200A4EBE4 /* obsidian-kanban */,
+				7E94D2CE3006A44200A4EBE4 /* obsidian-minimal-settings */,
+				7E94D2D33006A44200A4EBE4 /* obsidian-style-settings */,
+				7E94D2D83006A44200A4EBE4 /* obsidian-tasks-plugin */,
+				7E94D2DD3006A44200A4EBE4 /* tasknotes */,
+				7E94D2E23006A44200A4EBE4 /* templater-obsidian */,
+			);
+			path = plugins;
+			sourceTree = "<group>";
+		};
+		7E94D2E53006A44200A4EBE4 /* snippets */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2E43006A44200A4EBE4 /* titlebar-color.css */,
+			);
+			path = snippets;
+			sourceTree = "<group>";
+		};
+		7E94D2E83006A44200A4EBE4 /* AnuPpuccin */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2E63006A44200A4EBE4 /* manifest.json */,
+				7E94D2E73006A44200A4EBE4 /* theme.css */,
+			);
+			path = AnuPpuccin;
+			sourceTree = "<group>";
+		};
+		7E94D2EB3006A44200A4EBE4 /* Aurora */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2E93006A44200A4EBE4 /* manifest.json */,
+				7E94D2EA3006A44200A4EBE4 /* theme.css */,
+			);
+			path = Aurora;
+			sourceTree = "<group>";
+		};
+		7E94D2EE3006A44200A4EBE4 /* Cocoa Nook */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2EC3006A44200A4EBE4 /* manifest.json */,
+				7E94D2ED3006A44200A4EBE4 /* theme.css */,
+			);
+			path = "Cocoa Nook";
+			sourceTree = "<group>";
+		};
+		7E94D2F13006A44200A4EBE4 /* Encore */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2EF3006A44200A4EBE4 /* manifest.json */,
+				7E94D2F03006A44200A4EBE4 /* theme.css */,
+			);
+			path = Encore;
+			sourceTree = "<group>";
+		};
+		7E94D2F43006A44200A4EBE4 /* Minimal */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2F23006A44200A4EBE4 /* manifest.json */,
+				7E94D2F33006A44200A4EBE4 /* theme.css */,
+			);
+			path = Minimal;
+			sourceTree = "<group>";
+		};
+		7E94D2F73006A44200A4EBE4 /* Notation */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2F53006A44200A4EBE4 /* manifest.json */,
+				7E94D2F63006A44200A4EBE4 /* theme.css */,
+			);
+			path = Notation;
+			sourceTree = "<group>";
+		};
+		7E94D2FA3006A44200A4EBE4 /* Obsidianite */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2F83006A44200A4EBE4 /* manifest.json */,
+				7E94D2F93006A44200A4EBE4 /* theme.css */,
+			);
+			path = Obsidianite;
+			sourceTree = "<group>";
+		};
+		7E94D2FD3006A44200A4EBE4 /* Primary */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2FB3006A44200A4EBE4 /* manifest.json */,
+				7E94D2FC3006A44200A4EBE4 /* theme.css */,
+			);
+			path = Primary;
+			sourceTree = "<group>";
+		};
+		7E94D3003006A44200A4EBE4 /* Typewriter */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2FE3006A44200A4EBE4 /* manifest.json */,
+				7E94D2FF3006A44200A4EBE4 /* theme.css */,
+			);
+			path = Typewriter;
+			sourceTree = "<group>";
+		};
+		7E94D3033006A44200A4EBE4 /* Typomagical */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D3013006A44200A4EBE4 /* manifest.json */,
+				7E94D3023006A44200A4EBE4 /* theme.css */,
+			);
+			path = Typomagical;
+			sourceTree = "<group>";
+		};
+		7E94D3043006A44200A4EBE4 /* themes */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2E83006A44200A4EBE4 /* AnuPpuccin */,
+				7E94D2EB3006A44200A4EBE4 /* Aurora */,
+				7E94D2EE3006A44200A4EBE4 /* Cocoa Nook */,
+				7E94D2F13006A44200A4EBE4 /* Encore */,
+				7E94D2F43006A44200A4EBE4 /* Minimal */,
+				7E94D2F73006A44200A4EBE4 /* Notation */,
+				7E94D2FA3006A44200A4EBE4 /* Obsidianite */,
+				7E94D2FD3006A44200A4EBE4 /* Primary */,
+				7E94D3003006A44200A4EBE4 /* Typewriter */,
+				7E94D3033006A44200A4EBE4 /* Typomagical */,
+			);
+			path = themes;
+			sourceTree = "<group>";
+		};
+		7E94D3103006A44200A4EBE4 /* .obsidian */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2E33006A44200A4EBE4 /* plugins */,
+				7E94D2E53006A44200A4EBE4 /* snippets */,
+				7E94D3043006A44200A4EBE4 /* themes */,
+				7E94D3053006A44200A4EBE4 /* app.json */,
+				7E94D3063006A44200A4EBE4 /* appearance.json */,
+				7E94D3073006A44200A4EBE4 /* community-plugins.json */,
+				7E94D3083006A44200A4EBE4 /* copilot-index-bc8624f6ebed85dc95d96bd80efd0582.json */,
+				7E94D3093006A44200A4EBE4 /* core-plugins.json */,
+				7E94D30A3006A44200A4EBE4 /* daily-notes.json */,
+				7E94D30B3006A44200A4EBE4 /* graph.json */,
+				7E94D30C3006A44200A4EBE4 /* note-composer.json */,
+				7E94D30D3006A44200A4EBE4 /* templates.json */,
+				7E94D30E3006A44200A4EBE4 /* types.json */,
+				7E94D30F3006A44200A4EBE4 /* workspace.json */,
+			);
+			path = .obsidian;
+			sourceTree = "<group>";
+		};
+		7E94D3293006A44200A4EBE4 /* 01_Distills */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D3113006A44200A4EBE4 /* AI推論ハードウェア.md */,
+				7E94D3123006A44200A4EBE4 /* Claude Code と agents repo の共有運用.md */,
+				7E94D3133006A44200A4EBE4 /* Codex skill と workflow の個人運用.md */,
+				7E94D3143006A44200A4EBE4 /* Codex 数式表示.md */,
+				7E94D3153006A44200A4EBE4 /* FSCrawlerログの肥大化対策と警告抑制.md */,
+				7E94D3163006A44200A4EBE4 /* MacからSSH経由でのLinux環境構築.md */,
+				7E94D3173006A44200A4EBE4 /* NASストレージの健全性確認とコンソールエラー対処.md */,
+				7E94D3183006A44200A4EBE4 /* Obsidian KB の構築・運用と AI 対話ログ自動化の設計.md */,
+				7E94D3193006A44200A4EBE4 /* Samba Spotlight高速検索基盤の構築と運用.md */,
+				7E94D31A3006A44200A4EBE4 /* XcodeとSafari拡張のクロスプラットフォーム開発.md */,
+				7E94D31B3006A44200A4EBE4 /* YouTube動画のワンクリック要約方式.md */,
+				7E94D31C3006A44200A4EBE4 /* アルゴリズム投資におけるレバレッジ最適化.md */,
+				7E94D31D3006A44200A4EBE4 /* ダパグリフロジンの尿糖排泄モデル.md */,
+				7E94D31E3006A44200A4EBE4 /* トランプ関税ショックと株式市場の極端事象.md */,
+				7E94D31F3006A44200A4EBE4 /* ノーリツ床暖房リモコンの10m配線トラブル.md */,
+				7E94D3203006A44200A4EBE4 /* ブラウン運動の数学的定式化.md */,
+				7E94D3213006A44200A4EBE4 /* プレバイオティクスとプロバイオティクスの長期戦略.md */,
+				7E94D3223006A44200A4EBE4 /* マルチドメインボラティリティ戦略.md */,
+				7E94D3233006A44200A4EBE4 /* 相対性理論と電磁気学の統合的理解.md */,
+				7E94D3243006A44200A4EBE4 /* 糖質制限とケト食の医学的評価.md */,
+				7E94D3253006A44200A4EBE4 /* 腸内細菌と老化仮説のエビデンス評価.md */,
+				7E94D3263006A44200A4EBE4 /* 腸内細菌による糖質とアミノ酸の代謝.md */,
+				7E94D3273006A44200A4EBE4 /* 邪馬台国畿内説と九州説.md */,
+				7E94D3283006A44200A4EBE4 /* 鉛バッテリー負荷電圧.md */,
+			);
+			path = 01_Distills;
+			sourceTree = "<group>";
+		};
+		7E94D32F3006A44200A4EBE4 /* 02_MOC */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D32A3006A44200A4EBE4 /* Appleプラットフォーム開発.md */,
+				7E94D32B3006A44200A4EBE4 /* macOS.md */,
+				7E94D32C3006A44200A4EBE4 /* Samba Spotlight検索基盤の全体像.md */,
+				7E94D32D3006A44200A4EBE4 /* ケト食と糖質制限.md */,
+				7E94D32E3006A44200A4EBE4 /* 腸内細菌と健康寿命.md */,
+			);
+			path = 02_MOC;
+			sourceTree = "<group>";
+		};
+		7E94D3F13006A44200A4EBE4 /* 03_Atomic-notes */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D3303006A44200A4EBE4 /* 2次変動の有限性.md */,
+				7E94D3313006A44200A4EBE4 /* 3値通信波形.md */,
+				7E94D3323006A44200A4EBE4 /* 3線式リモコン通信.md */,
+				7E94D3333006A44200A4EBE4 /* agents repo.md */,
+				7E94D3343006A44200A4EBE4 /* AGENTS.md.md */,
+				7E94D3353006A44200A4EBE4 /* AGENTS.md の数式表示規約.md */,
+				7E94D3363006A44200A4EBE4 /* AI ASIC.md */,
+				7E94D3373006A44200A4EBE4 /* AI skill.md */,
+				7E94D3383006A44200A4EBE4 /* AIサブスクリプションとAPI課金.md */,
+				7E94D3393006A44200A4EBE4 /* AI別 skill 入口.md */,
+				7E94D33A3006A44200A4EBE4 /* Appleプラットフォーム共通化.md */,
+				7E94D33B3006A44200A4EBE4 /* Bases.md */,
+				7E94D33C3006A44200A4EBE4 /* BCAA産生腸内細菌.md */,
+				7E94D33D3006A44200A4EBE4 /* CGLA.md */,
+				7E94D33E3006A44200A4EBE4 /* Claude Code skill 配置.md */,
+				7E94D33F3006A44200A4EBE4 /* Codex の数式デリミタ.md */,
+				7E94D3403006A44200A4EBE4 /* Codex 設定階層.md */,
+				7E94D3413006A44200A4EBE4 /* Elasticsearchヒープの適正サイズ.md */,
+				7E94D3423006A44200A4EBE4 /* Elasticsearch日本語検索とkuromoji形態素解析.md */,
+				7E94D3433006A44200A4EBE4 /* ESインデックス全削除と再構築.md */,
+				7E94D3443006A44200A4EBE4 /* ESエイリアスとインデックステンプレートによる自動付与.md */,
+				7E94D3453006A44200A4EBE4 /* ESプラグインのDockerfile永続化.md */,
+				7E94D3463006A44200A4EBE4 /* ExecStartPreによるサービス起動待機.md */,
+				7E94D3473006A44200A4EBE4 /* FOSとGOSのヒト血糖応答研究.md */,
+				7E94D3483006A44200A4EBE4 /* FSCrawlerのfilenameマッピング破損.md */,
+				7E94D3493006A44200A4EBE4 /* FSCrawlerのOOMと大容量ファイル対策.md */,
+				7E94D34A3006A44200A4EBE4 /* FSCrawlerのログ構成とlog4j2による警告抑制.md */,
+				7E94D34B3006A44200A4EBE4 /* FSCrawlerの増分クロールと_status.json.md */,
+				7E94D34C3006A44200A4EBE4 /* FSCrawlerの本文インデックスとアーカイブ二段構成.md */,
+				7E94D34D3006A44200A4EBE4 /* FSCrawler既定マッピングの上書き.md */,
+				7E94D34E3006A44200A4EBE4 /* GitHub 管理 agents.md */,
+				7E94D34F3006A44200A4EBE4 /* gzログを展開せず閲覧する.md */,
+				7E94D3503006A44200A4EBE4 /* iOS Safari Web Extensionのページ内UI.md */,
+				7E94D3513006A44200A4EBE4 /* KV cache.md */,
+				7E94D3523006A44200A4EBE4 /* LGIT.md */,
+				7E94D3533006A44200A4EBE4 /* Linux Auditサブシステム.md */,
+				7E94D3543006A44200A4EBE4 /* log4j2のstatus属性とロガーレベルの違い.md */,
+				7E94D3553006A44200A4EBE4 /* macOSの画面まわりの時間設定.md */,
+				7E94D3563006A44200A4EBE4 /* MacからNASへのSSH鍵認証セットアップ.md */,
+				7E94D3573006A44200A4EBE4 /* Macターミナルキー干渉回避.md */,
+				7E94D3583006A44200A4EBE4 /* MAD.md */,
+				7E94D3593006A44200A4EBE4 /* MOC.md */,
+				7E94D35A3006A44200A4EBE4 /* nanoテキスト一括削除.md */,
+				7E94D35B3006A44200A4EBE4 /* nano高速カーソル移動.md */,
+				7E94D35C3006A44200A4EBE4 /* NOPASSWD sudoersを最小コマンドに限定する.md */,
+				7E94D35D3006A44200A4EBE4 /* Obsidian Properties.md */,
+				7E94D35E3006A44200A4EBE4 /* PHGGのプレバイオティクス効果.md */,
+				7E94D35F3006A44200A4EBE4 /* PHGGの用量反応.md */,
+				7E94D3603006A44200A4EBE4 /* PrefillとDecode.md */,
+				7E94D3613006A44200A4EBE4 /* PWM調光照明回路.md */,
+				7E94D3623006A44200A4EBE4 /* Restart=alwaysとexit 0の使い分け.md */,
+				7E94D3633006A44200A4EBE4 /* Safari Web ExtensionとSafari App Extension.md */,
+				7E94D3643006A44200A4EBE4 /* Safari拡張方式の実行性能.md */,
+				7E94D3653006A44200A4EBE4 /* Safari拡張開発におけるXcodeの役割.md */,
+				7E94D3663006A44200A4EBE4 /* Samba mdssvcのSpotlightクエリ変換とkMDItemマッピング.md */,
+				7E94D3673006A44200A4EBE4 /* Samba Spotlightはsmbd組み込みでvfsモジュールではない.md */,
+				7E94D3683006A44200A4EBE4 /* Samba-ES全スタック健全性確認.md */,
+				7E94D3693006A44200A4EBE4 /* Sambaを--enable-spotlightで自前ビルドする.md */,
+				7E94D36A3006A44200A4EBE4 /* SGLT1代償と尿糖排泄.md */,
+				7E94D36B3006A44200A4EBE4 /* SGLT2阻害薬と低糖質条件の注意点.md */,
+				7E94D36C3006A44200A4EBE4 /* Skill assets.md */,
+				7E94D36D3006A44200A4EBE4 /* Skill reference symlink.md */,
+				7E94D36E3006A44200A4EBE4 /* Skill references.md */,
+				7E94D36F3006A44200A4EBE4 /* Skill validation 環境.md */,
+				7E94D3703006A44200A4EBE4 /* Skill ルーター.md */,
+				7E94D3713006A44200A4EBE4 /* smbdをType=notifyとforegroundでsystemd常駐させる.md */,
+				7E94D3723006A44200A4EBE4 /* spotlight backendをelasticsearchにする設定とmappings.md */,
+				7E94D3733006A44200A4EBE4 /* Swift命名規則.md */,
+				7E94D3743006A44200A4EBE4 /* Templater.md */,
+				7E94D3753006A44200A4EBE4 /* TPUとGPU.md */,
+				7E94D3763006A44200A4EBE4 /* Ubuntu deb822形式とdeb-src有効化.md */,
+				7E94D3773006A44200A4EBE4 /* USB外付けHDDのSMART健全性確認.md */,
+				7E94D3783006A44200A4EBE4 /* User-level skill.md */,
+				7E94D3793006A44200A4EBE4 /* VSCode Remote-SSHでroot所有ファイルを編集する.md */,
+				7E94D37A3006A44200A4EBE4 /* Wikilink.md */,
+				7E94D37B3006A44200A4EBE4 /* Workflow 正本.md */,
+				7E94D37C3006A44200A4EBE4 /* Xcodeのエージェント型コーディング.md */,
+				7E94D37D3006A44200A4EBE4 /* YouTubeワンクリック要約Safari拡張機能.md */,
+				7E94D37E3006A44200A4EBE4 /* アッカーマンシア菌.md */,
+				7E94D37F3006A44200A4EBE4 /* オリゴ糖と血糖値.md */,
+				7E94D3803006A44200A4EBE4 /* オンチップメモリ.md */,
+				7E94D3813006A44200A4EBE4 /* カルマーレシオ.md */,
+				7E94D3823006A44200A4EBE4 /* グアー豆食物繊維.md */,
+				7E94D3833006A44200A4EBE4 /* クエン酸カリウム.md */,
+				7E94D3843006A44200A4EBE4 /* クエン酸カリウムの用量設計.md */,
+				7E94D3853006A44200A4EBE4 /* グルタミン酸系異常と精神疾患.md */,
+				7E94D3863006A44200A4EBE4 /* ケトアシドーシスの治療.md */,
+				7E94D3873006A44200A4EBE4 /* ケト食と精神疾患.md */,
+				7E94D3883006A44200A4EBE4 /* ケト食と脂質の質.md */,
+				7E94D3893006A44200A4EBE4 /* ケト食と腎結石.md */,
+				7E94D38A3006A44200A4EBE4 /* ケト食と骨代謝.md */,
+				7E94D38B3006A44200A4EBE4 /* ケト食と高次脳機能.md */,
+				7E94D38C3006A44200A4EBE4 /* ケト食の抗炎症仮説.md */,
+				7E94D38D3006A44200A4EBE4 /* ケト食の抗老化仮説.md */,
+				7E94D38E3006A44200A4EBE4 /* ケト食の神経代謝機序.md */,
+				7E94D38F3006A44200A4EBE4 /* ケト食の長期副作用.md */,
+				7E94D3903006A44200A4EBE4 /* ケリー基準.md */,
+				7E94D3913006A44200A4EBE4 /* コイルのリアクタンス.md */,
+				7E94D3923006A44200A4EBE4 /* コマンドラインによる確実なファイルコピー.md */,
+				7E94D3933006A44200A4EBE4 /* サルフェーション回復充電.md */,
+				7E94D3943006A44200A4EBE4 /* シンバイオティクスと定着.md */,
+				7E94D3953006A44200A4EBE4 /* ダウンロード途中ファイルのインデックス除外.md */,
+				7E94D3963006A44200A4EBE4 /* ダパグリフロジンの尿糖排泄量.md */,
+				7E94D3973006A44200A4EBE4 /* ダパグリフロジンの用量反応とプラトー.md */,
+				7E94D3983006A44200A4EBE4 /* ディスク入出力エラーのメディア不良とリンク障害の切り分け.md */,
+				7E94D3993006A44200A4EBE4 /* デフォルト・モード・ネットワーク.md */,
+				7E94D39A3006A44200A4EBE4 /* ドローダウン制限レバレッジモデル.md */,
+				7E94D39B3006A44200A4EBE4 /* ナブラ・クロス.md */,
+				7E94D39C3006A44200A4EBE4 /* ナブラ・ドットと電荷.md */,
+				7E94D39D3006A44200A4EBE4 /* バックリンク.md */,
+				7E94D39E3006A44200A4EBE4 /* パプアニューギニア高地民の低タンパク適応.md */,
+				7E94D39F3006A44200A4EBE4 /* ヒト腸内細菌の窒素固定.md */,
+				7E94D3A03006A44200A4EBE4 /* ファイル名検索のためのアナライザ設計.md */,
+				7E94D3A13006A44200A4EBE4 /* ブラウン運動の構成.md */,
+				7E94D3A23006A44200A4EBE4 /* プレバイオティクスとプロバイオティクス.md */,
+				7E94D3A33006A44200A4EBE4 /* プロバイオティクスの定着性.md */,
+				7E94D3A43006A44200A4EBE4 /* ベクトル場.md */,
+				7E94D3A53006A44200A4EBE4 /* ベクトル解析.md */,
+				7E94D3A63006A44200A4EBE4 /* ボラティリティ・クラスタリング.md */,
+				7E94D3A73006A44200A4EBE4 /* ボラティリティ・ドラッグ.md */,
+				7E94D3A83006A44200A4EBE4 /* マクスウェル方程式.md */,
+				7E94D3A93006A44200A4EBE4 /* ループ面積.md */,
+				7E94D3AA3006A44200A4EBE4 /* レバレッジ解消.md */,
+				7E94D3AB3006A44200A4EBE4 /* 一大率と狗奴国の考古学的解釈.md */,
+				7E94D3AC3006A44200A4EBE4 /* 三角縁神獣鏡の国産・渡来工人説.md */,
+				7E94D3AD3006A44200A4EBE4 /* 低糖質伝統食と精神疾患.md */,
+				7E94D3AE3006A44200A4EBE4 /* 健康寿命に対する食事パターンのエビデンス.md */,
+				7E94D3AF3006A44200A4EBE4 /* 再現期間の誤読.md */,
+				7E94D3B03006A44200A4EBE4 /* 出力インピーダンス.md */,
+				7E94D3B13006A44200A4EBE4 /* 分散ローカルメモリ.md */,
+				7E94D3B23006A44200A4EBE4 /* 剛体回転.md */,
+				7E94D3B33006A44200A4EBE4 /* 加糖ヨーグルトの後発酵.md */,
+				7E94D3B43006A44200A4EBE4 /* 卑弥呼と箸墓の確率論的評価.md */,
+				7E94D3B53006A44200A4EBE4 /* 単一プレバイオティクスと混合プレバイオティクス.md */,
+				7E94D3B63006A44200A4EBE4 /* 危機レジーム.md */,
+				7E94D3B73006A44200A4EBE4 /* 右ねじの法則.md */,
+				7E94D3B83006A44200A4EBE4 /* 同笵鏡と踏み返し.md */,
+				7E94D3B93006A44200A4EBE4 /* 外積.md */,
+				7E94D3BA3006A44200A4EBE4 /* 孤食と健康寿命.md */,
+				7E94D3BB3006A44200A4EBE4 /* 学習と推論.md */,
+				7E94D3BC3006A44200A4EBE4 /* 宇宙膨張と電磁気力.md */,
+				7E94D3BD3006A44200A4EBE4 /* 尿糖排泄の濾過負荷モデル.md */,
+				7E94D3BE3006A44200A4EBE4 /* 市場ジャンプ.md */,
+				7E94D3BF3006A44200A4EBE4 /* 微分演算子.md */,
+				7E94D3C03006A44200A4EBE4 /* 抗生物質リセットと腸内細菌の再構築.md */,
+				7E94D3C13006A44200A4EBE4 /* 拡散係数.md */,
+				7E94D3C23006A44200A4EBE4 /* 接点ポートフォリオ.md */,
+				7E94D3C33006A44200A4EBE4 /* 推論のデータ移動.md */,
+				7E94D3C43006A44200A4EBE4 /* 推論専用チップ.md */,
+				7E94D3C53006A44200A4EBE4 /* 日本における糖質制限批判.md */,
+				7E94D3C63006A44200A4EBE4 /* 日本人の健康寿命と腸内細菌.md */,
+				7E94D3C73006A44200A4EBE4 /* 朝食と時間制限食.md */,
+				7E94D3C83006A44200A4EBE4 /* 期待値記号.md */,
+				7E94D3C93006A44200A4EBE4 /* 栄養性ケトーシスとケトアシドーシス.md */,
+				7E94D3CA3006A44200A4EBE4 /* 株式リターンのファットテール.md */,
+				7E94D3CB3006A44200A4EBE4 /* 殉葬記述と埴輪起源説話.md */,
+				7E94D3CC3006A44200A4EBE4 /* 水溶性食物繊維と不溶性食物繊維.md */,
+				7E94D3CD3006A44200A4EBE4 /* 流動性の消失.md */,
+				7E94D3CE3006A44200A4EBE4 /* 炭素14年代測定のリザーバー効果.md */,
+				7E94D3CF3006A44200A4EBE4 /* 狩猟採集民の糖質摂取量.md */,
+				7E94D3D03006A44200A4EBE4 /* 百寿者の腸内細菌と胆汁酸.md */,
+				7E94D3D13006A44200A4EBE4 /* 短鎖脂肪酸と食物繊維.md */,
+				7E94D3D23006A44200A4EBE4 /* 磁界とローレンツ収縮.md */,
+				7E94D3D33006A44200A4EBE4 /* 空間の密度と一般相対論.md */,
+				7E94D3D43006A44200A4EBE4 /* 箸墓古墳.md */,
+				7E94D3D53006A44200A4EBE4 /* 糖質制限の臨床エビデンス.md */,
+				7E94D3D63006A44200A4EBE4 /* 糖質制限研究の大規模試験.md */,
+				7E94D3D73006A44200A4EBE4 /* 糖質摂取量と尿糖排泄量の非比例性.md */,
+				7E94D3D83006A44200A4EBE4 /* 糖質摂取量別の尿糖排泄シミュレーション.md */,
+				7E94D3D93006A44200A4EBE4 /* 纒向遺跡.md */,
+				7E94D3DA3006A44200A4EBE4 /* 脳型計算.md */,
+				7E94D3DB3006A44200A4EBE4 /* 腸内尿素窒素サルベージ.md */,
+				7E94D3DC3006A44200A4EBE4 /* 腸内細菌と老化仮説.md */,
+				7E94D3DD3006A44200A4EBE4 /* 腸内細菌による単糖消費と血糖値.md */,
+				7E94D3DE3006A44200A4EBE4 /* 腸内細菌による必須アミノ酸供給.md */,
+				7E94D3DF3006A44200A4EBE4 /* 腸内細菌介入の因果推論.md */,
+				7E94D3E03006A44200A4EBE4 /* 腸内細菌叢を長期的に変える食事戦略.md */,
+				7E94D3E13006A44200A4EBE4 /* 腸内細菌移植と若返り.md */,
+				7E94D3E23006A44200A4EBE4 /* 自前ビルドsmbdで既存passdbを再利用するsmb.conf設定.md */,
+				7E94D3E33006A44200A4EBE4 /* 角速度.md */,
+				7E94D3E43006A44200A4EBE4 /* 邪馬台国論争の争点構造.md */,
+				7E94D3E53006A44200A4EBE4 /* 鉛バッテリーの内部抵抗.md */,
+				7E94D3E63006A44200A4EBE4 /* 鉛バッテリーの負荷時電圧降下.md */,
+				7E94D3E73006A44200A4EBE4 /* 鉛バッテリーの負荷試験基準.md */,
+				7E94D3E83006A44200A4EBE4 /* 鉛同位体比分析.md */,
+				7E94D3E93006A44200A4EBE4 /* 陵墓治定と前近代の古墳調査.md */,
+				7E94D3EA3006A44200A4EBE4 /* 難消化性オリゴ糖の小腸非吸収機構.md */,
+				7E94D3EB3006A44200A4EBE4 /* 難消化性糖質からのエネルギー回収.md */,
+				7E94D3EC3006A44200A4EBE4 /* 電源デカップリング.md */,
+				7E94D3ED3006A44200A4EBE4 /* 電源リップル.md */,
+				7E94D3EE3006A44200A4EBE4 /* 電源発振.md */,
+				7E94D3EF3006A44200A4EBE4 /* 食品由来食物繊維とサプリメント.md */,
+				7E94D3F03006A44200A4EBE4 /* 高齢期のタンパク質と筋肉維持.md */,
+			);
+			path = "03_Atomic-notes";
+			sourceTree = "<group>";
+		};
+		7E94D3FA3006A44200A4EBE4 /* 04_Daily-notes */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D3F23006A44200A4EBE4 /* 2026-06-15.md */,
+				7E94D3F33006A44200A4EBE4 /* 2026-06-16.md */,
+				7E94D3F43006A44200A4EBE4 /* 2026-06-17.md */,
+				7E94D3F53006A44200A4EBE4 /* 2026-06-18.md */,
+				7E94D3F63006A44200A4EBE4 /* 2026-06-19.md */,
+				7E94D3F73006A44200A4EBE4 /* 2026-06-24.md */,
+				7E94D3F83006A44200A4EBE4 /* 2026-06-29.md */,
+				7E94D3F93006A44200A4EBE4 /* 2026-06-30.md */,
+			);
+			path = "04_Daily-notes";
+			sourceTree = "<group>";
+		};
+		7E94D4043006A44200A4EBE4 /* 05_Manuals */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D3FB3006A44200A4EBE4 /* AI環境構築運用_マニュアル.md */,
+				7E94D3FC3006A44200A4EBE4 /* CONTRIBUTING.md */,
+				7E94D3FD3006A44200A4EBE4 /* GitHub_マニュアル.md */,
+				7E94D3FE3006A44200A4EBE4 /* MAGIシステム構築運用_マニュアル.md */,
+				7E94D3FF3006A44200A4EBE4 /* Raycast検索インデックス構築_マニュアル.md */,
+				7E94D4003006A44200A4EBE4 /* Samba_Spotlight_Elasticsearch_マニュアル.md */,
+				7E94D4013006A44200A4EBE4 /* Ubuntuサーバー管理_マニュアル.md */,
+				7E94D4023006A44200A4EBE4 /* VS-Code_マニュアル.md */,
+				7E94D4033006A44200A4EBE4 /* キーボードファームウェア構築_マニュアル.md */,
+			);
+			path = 05_Manuals;
+			sourceTree = "<group>";
+		};
+		7E94D4073006A44200A4EBE4 /* 10_Templates-obsidian */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D4053006A44200A4EBE4 /* concept-template.md */,
+				7E94D4063006A44200A4EBE4 /* daily-template.md */,
+			);
+			path = "10_Templates-obsidian";
+			sourceTree = "<group>";
+		};
+		7E94D40A3006A44200A4EBE4 /* 11_Images */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D4083006A44200A4EBE4 /* Appleプラットフォーム開発.svg */,
+				7E94D4093006A44200A4EBE4 /* Samba-Spotlight-システム全体像.svg */,
+			);
+			path = 11_Images;
+			sourceTree = "<group>";
+		};
+		7E94D4283006A44200A4EBE4 /* Tasks */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D40B3006A44200A4EBE4 /* Quantストラテジーを15分だけ進める.md */,
+				7E94D40C3006A44200A4EBE4 /* Rustの勉強を15分する.md */,
+				7E94D40D3006A44200A4EBE4 /* シーツ洗濯.md */,
+				7E94D40E3006A44200A4EBE4 /* タケダの書類.md */,
+				7E94D40F3006A44200A4EBE4 /* トイレ掃除.md */,
+				7E94D4103006A44200A4EBE4 /* ファイザー株手続き.md */,
+				7E94D4113006A44200A4EBE4 /* マイナンバーカード＠浦安市猫実1-1-1 浦安市役所 １階 市民課.md */,
+				7E94D4123006A44200A4EBE4 /* 今日は飲み会 バス.md */,
+				7E94D4133006A44200A4EBE4 /* 令和2年分確定申告の書類.md */,
+				7E94D4143006A44200A4EBE4 /* 令和3年分確定申告.md */,
+				7E94D4153006A44200A4EBE4 /* 令和4年分確定申告.md */,
+				7E94D4163006A44200A4EBE4 /* 令和5年分確定申告.md */,
+				7E94D4173006A44200A4EBE4 /* 令和6年分確定申告.md */,
+				7E94D4183006A44200A4EBE4 /* 令和7年分確定申告.md */,
+				7E94D4193006A44200A4EBE4 /* 健康保険の手続き.md */,
+				7E94D41A3006A44200A4EBE4 /* 姐さん達と呑み会.md */,
+				7E94D41B3006A44200A4EBE4 /* 就職活動、LinkedIn・メール整理、エージェントへ連絡.md */,
+				7E94D41C3006A44200A4EBE4 /* 年金の手続き.md */,
+				7E94D41D3006A44200A4EBE4 /* 庭の消毒と剪定.md */,
+				7E94D41E3006A44200A4EBE4 /* 弁護士に書類を送る.md */,
+				7E94D41F3006A44200A4EBE4 /* 数学読本1を15分勉強する.md */,
+				7E94D4203006A44200A4EBE4 /* 浦安市税.md */,
+				7E94D4213006A44200A4EBE4 /* 自動車税支払い.md */,
+				7E94D4223006A44200A4EBE4 /* 薬の整理をしよう.md */,
+				7E94D4233006A44200A4EBE4 /* 資源ごみ.md */,
+				7E94D4243006A44200A4EBE4 /* 車のバッテリー購入しよう.md */,
+				7E94D4253006A44200A4EBE4 /* 運動.md */,
+				7E94D4263006A44200A4EBE4 /* 部屋を片付けよう.md */,
+				7E94D4273006A44200A4EBE4 /* 電気代カード払い.md */,
+			);
+			path = Tasks;
+			sourceTree = "<group>";
+		};
+		7E94D4303006A44200A4EBE4 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D4293006A44200A4EBE4 /* agenda-default.base */,
+				7E94D42A3006A44200A4EBE4 /* calendar-default.base */,
+				7E94D42B3006A44200A4EBE4 /* kanban-default.base */,
+				7E94D42C3006A44200A4EBE4 /* mini-calendar-default.base */,
+				7E94D42D3006A44200A4EBE4 /* pomodoro-stats.base */,
+				7E94D42E3006A44200A4EBE4 /* relationships.base */,
+				7E94D42F3006A44200A4EBE4 /* tasks-default.base */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		7E94D4323006A44200A4EBE4 /* TaskNotes */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D4283006A44200A4EBE4 /* Tasks */,
+				7E94D4303006A44200A4EBE4 /* Views */,
+				7E94D4313006A44200A4EBE4 /* Start Here.md */,
+			);
+			path = TaskNotes;
+			sourceTree = "<group>";
+		};
+		7E94D4373006A44200A4EBE4 /* knowledge-base */ = {
+			isa = PBXGroup;
+			children = (
+				7E94D2AE3006A44200A4EBE4 /* .claude */,
+				7E94D3103006A44200A4EBE4 /* .obsidian */,
+				7E94D3293006A44200A4EBE4 /* 01_Distills */,
+				7E94D32F3006A44200A4EBE4 /* 02_MOC */,
+				7E94D3F13006A44200A4EBE4 /* 03_Atomic-notes */,
+				7E94D3FA3006A44200A4EBE4 /* 04_Daily-notes */,
+				7E94D4043006A44200A4EBE4 /* 05_Manuals */,
+				7E94D4073006A44200A4EBE4 /* 10_Templates-obsidian */,
+				7E94D40A3006A44200A4EBE4 /* 11_Images */,
+				7E94D4323006A44200A4EBE4 /* TaskNotes */,
+				7E94D4333006A44200A4EBE4 /* .gitignore */,
+				7E94D4343006A44200A4EBE4 /* Created date.base */,
+				7E94D4353006A44200A4EBE4 /* Domains & tags.base */,
+				7E94D4363006A44200A4EBE4 /* Untitled Kanban.md */,
+			);
+			name = "knowledge-base";
+			path = "../knowledge-base";
+			sourceTree = SOURCE_ROOT;
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E94D24A3006A32200A4EBE4 /* YouYakuTube (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E94D29C3006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube (iOS)" */;
+			buildPhases = (
+				7E94D2473006A32200A4EBE4 /* Sources */,
+				7E94D2483006A32200A4EBE4 /* Frameworks */,
+				7E94D2493006A32200A4EBE4 /* Resources */,
+				7E94D29B3006A32200A4EBE4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E94D26B3006A32200A4EBE4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7E94D24D3006A32200A4EBE4 /* iOS (App) */,
+			);
+			name = "YouYakuTube (iOS)";
+			packageProductDependencies = (
+			);
+			productName = "YouYakuTube (iOS)";
+			productReference = 7E94D24B3006A32200A4EBE4 /* YouYakuTube.app */;
+			productType = "com.apple.product-type.application";
+		};
+		7E94D25C3006A32200A4EBE4 /* YouYakuTube (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E94D2A63006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube (macOS)" */;
+			buildPhases = (
+				7E94D2593006A32200A4EBE4 /* Sources */,
+				7E94D25A3006A32200A4EBE4 /* Frameworks */,
+				7E94D25B3006A32200A4EBE4 /* Resources */,
+				7E94D2A53006A32200A4EBE4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E94D2753006A32200A4EBE4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7E94D25E3006A32200A4EBE4 /* macOS (App) */,
+			);
+			name = "YouYakuTube (macOS)";
+			packageProductDependencies = (
+			);
+			productName = "YouYakuTube (macOS)";
+			productReference = 7E94D25D3006A32200A4EBE4 /* YouYakuTube.app */;
+			productType = "com.apple.product-type.application";
+		};
+		7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E94D2973006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube Extension (iOS)" */;
+			buildPhases = (
+				7E94D2643006A32200A4EBE4 /* Sources */,
+				7E94D2653006A32200A4EBE4 /* Frameworks */,
+				7E94D2663006A32200A4EBE4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7E94D26C3006A32200A4EBE4 /* iOS (Extension) */,
+			);
+			name = "YouYakuTube Extension (iOS)";
+			packageProductDependencies = (
+			);
+			productName = "YouYakuTube Extension (iOS)";
+			productReference = 7E94D2683006A32200A4EBE4 /* YouYakuTube Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		7E94D2713006A32200A4EBE4 /* YouYakuTube Extension (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E94D2A13006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube Extension (macOS)" */;
+			buildPhases = (
+				7E94D26E3006A32200A4EBE4 /* Sources */,
+				7E94D26F3006A32200A4EBE4 /* Frameworks */,
+				7E94D2703006A32200A4EBE4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7E94D2763006A32200A4EBE4 /* macOS (Extension) */,
+			);
+			name = "YouYakuTube Extension (macOS)";
+			packageProductDependencies = (
+			);
+			productName = "YouYakuTube Extension (macOS)";
+			productReference = 7E94D2723006A32200A4EBE4 /* YouYakuTube Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7E94D22F3006A31F00A4EBE4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					7E94D24A3006A32200A4EBE4 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					7E94D25C3006A32200A4EBE4 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					7E94D2673006A32200A4EBE4 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					7E94D2713006A32200A4EBE4 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+				};
+			};
+			buildConfigurationList = 7E94D2323006A31F00A4EBE4 /* Build configuration list for PBXProject "YouYakuTube" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7E94D22E3006A31F00A4EBE4;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 7E94D24C3006A32200A4EBE4 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E94D24A3006A32200A4EBE4 /* YouYakuTube (iOS) */,
+				7E94D25C3006A32200A4EBE4 /* YouYakuTube (macOS) */,
+				7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */,
+				7E94D2713006A32200A4EBE4 /* YouYakuTube Extension (macOS) */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7E94D2493006A32200A4EBE4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D25B3006A32200A4EBE4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2663006A32200A4EBE4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2703006A32200A4EBE4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7E94D2473006A32200A4EBE4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2593006A32200A4EBE4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D2643006A32200A4EBE4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E94D26E3006A32200A4EBE4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7E94D26B3006A32200A4EBE4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */;
+			targetProxy = 7E94D26A3006A32200A4EBE4 /* PBXContainerItemProxy */;
+		};
+		7E94D2753006A32200A4EBE4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E94D2713006A32200A4EBE4 /* YouYakuTube Extension (macOS) */;
+			targetProxy = 7E94D2743006A32200A4EBE4 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		7E94D2983006A32200A4EBE4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouYakuTube Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube.Extension;
+				PRODUCT_NAME = "YouYakuTube Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7E94D2993006A32200A4EBE4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouYakuTube Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube.Extension;
+				PRODUCT_NAME = "YouYakuTube Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7E94D29D3006A32200A4EBE4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = YouYakuTube;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube;
+				PRODUCT_NAME = YouYakuTube;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7E94D29E3006A32200A4EBE4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = YouYakuTube;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube;
+				PRODUCT_NAME = YouYakuTube;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7E94D2A23006A32200A4EBE4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouYakuTube Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube.Extension;
+				PRODUCT_NAME = "YouYakuTube Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7E94D2A33006A32200A4EBE4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouYakuTube Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube.Extension;
+				PRODUCT_NAME = "YouYakuTube Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		7E94D2A73006A32200A4EBE4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = YouYakuTube;
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube;
+				PRODUCT_NAME = YouYakuTube;
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7E94D2A83006A32200A4EBE4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MT5N3949F6;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = YouYakuTube;
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ikotera.YouYakuTube;
+				PRODUCT_NAME = YouYakuTube;
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		7E94D2AB3006A32200A4EBE4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		7E94D2AC3006A32200A4EBE4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7E94D2323006A31F00A4EBE4 /* Build configuration list for PBXProject "YouYakuTube" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E94D2AB3006A32200A4EBE4 /* Debug */,
+				7E94D2AC3006A32200A4EBE4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E94D2973006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube Extension (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E94D2983006A32200A4EBE4 /* Debug */,
+				7E94D2993006A32200A4EBE4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E94D29C3006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E94D29D3006A32200A4EBE4 /* Debug */,
+				7E94D29E3006A32200A4EBE4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E94D2A13006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube Extension (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E94D2A23006A32200A4EBE4 /* Debug */,
+				7E94D2A33006A32200A4EBE4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E94D2A63006A32200A4EBE4 /* Build configuration list for PBXNativeTarget "YouYakuTube (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E94D2A73006A32200A4EBE4 /* Debug */,
+				7E94D2A83006A32200A4EBE4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7E94D22F3006A31F00A4EBE4 /* Project object */;
+}

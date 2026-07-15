@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Xcode build products and indexes
+DerivedData/
+build/
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.app
+*.appex
+Products/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# JavaScript tooling
+node_modules/
+
+# Local environment
+.env
+.env.*
+
+# Probe outputs and generated investigation artifacts
+artifacts/
+.chrome-profile/

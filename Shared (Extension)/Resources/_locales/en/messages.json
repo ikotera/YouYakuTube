@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "YouYakuTube",
+        "description": "The display name for the extension."
+    },
+    "extension_description": {
+        "message": "Adds a one-click AI summary button to YouTube thumbnails using the Gemini API.",
+        "description": "Description of what the extension does."
+    }
+}

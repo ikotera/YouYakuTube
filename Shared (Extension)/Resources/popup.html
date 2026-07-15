@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+</head>
+<body>
+    <h1>YouYakuTube 設定</h1>
+    <p id="version-note" class="version-note">読み込み中...</p>
+    <p id="debug-note" class="version-note">diagnostics pending...</p>
+
+    <section>
+        <h2>診断</h2>
+        <pre id="debug-details" class="debug-details">読み込み中...</pre>
+    </section>
+
+    <section>
+        <h2>ログ</h2>
+        <div class="row">
+            <button id="refresh-logs">更新</button>
+            <button id="copy-logs">コピー</button>
+            <button id="clear-logs">削除</button>
+        </div>
+        <pre id="log-details" class="debug-details log-details">読み込み中...</pre>
+    </section>
+
+    <section>
+        <h2>Gemini API キー <span id="key-status" class="status"></span></h2>
+        <input type="password" id="api-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
+        <div class="row">
+            <button id="save-key" class="primary">キーを保存</button>
+            <button id="delete-key">削除</button>
+        </div>
+        <p class="muted">キーは端末の Keychain に保存され、Web ページや要約結果には出力されません。</p>
+        <p class="muted"><a id="ai-studio-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">API キーの取得・利用量の確認（Google AI Studio）</a></p>
+    </section>
+
+    <section>
+        <h2>モデル</h2>
+        <input type="text" id="model" placeholder="gemini-3.5-flash">
+        <p class="muted">動画理解に対応した Gemini モデル名を指定します。</p>
+    </section>
+
+    <section>
+        <h2>要約プロンプト</h2>
+        <textarea id="prompt" rows="4" placeholder="（既定のプロンプトを使用）"></textarea>
+        <div class="row">
+            <button id="reset-prompt">既定に戻す</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>キャッシュ</h2>
+        <label class="checkbox"><input type="checkbox" id="cache-enabled"> 端末内キャッシュを有効にする（24時間）</label>
+        <div class="row">
+            <button id="clear-cache">キャッシュを削除</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>YouTube 表示</h2>
+        <label class="checkbox"><input type="checkbox" id="auto-open-youtube-gemini"> 動画ページで Gemini パネルを自動表示する</label>
+        <label class="checkbox"><input type="checkbox" id="auto-click-youtube-gemini-summary"> Gemini パネルの「動画を要約して」を自動実行する</label>
+        <label class="checkbox"><input type="checkbox" id="pause-on-watch-open"> 動画ページを開いたら自動再生を止める</label>
+        <p class="muted">YouTube 側の表示変更により、自動表示は効かなくなる場合があります。</p>
+    </section>
+
+    <div class="row save-bar">
+        <button id="save-settings" class="primary">設定を保存</button>
+        <span id="saved-note" class="status"></span>
+    </div>
+</body>
+</html>
