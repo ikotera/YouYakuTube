@@ -3,7 +3,7 @@
 
 "use strict";
 
-const DEV_BUILD = "popup-20260716-settings-v2";
+const DEV_BUILD = "popup-20260717-ios-keychain-v3";
 const DEFAULTS = {
     geminiModel: "gemini-3.1-flash-lite",
     customPrompt: "",
@@ -83,7 +83,11 @@ async function saveSettings() {
 async function refreshKeyStatus() {
     // APIキーの値そのものは受け取らず、Keychain に存在するかだけを表示する。
     const res = await sendNative({ type: "getStatus" });
-    setStatus($("key-status"), res && res.ok && res.hasApiKey ? "設定済み" : "未設定",
+    const keychainError = res && res.ok && res.keychainOk === false;
+    const label = keychainError
+        ? `Keychainエラー（${res.keychainStatus}）`
+        : (res && res.ok && res.hasApiKey ? "設定済み" : "未設定");
+    setStatus($("key-status"), label,
         res && res.ok && res.hasApiKey ? "ok" : "warn");
     if (res && res.logPath) {
         $("log-path").textContent = `ログパス: ${res.logPath}${res.logFileExists ? "" : "（未生成）"}`;
@@ -115,7 +119,10 @@ async function refreshDebugStatus() {
     try {
         const res = await browser.runtime.sendMessage({ type: "debugStatus" });
         const nativeBuild = res && res.native && res.native.nativeBuild ? res.native.nativeBuild : "native?";
-        const hasKey = res && res.native && res.native.hasApiKey ? "key:on" : "key:off";
+        const native = res && res.native ? res.native : null;
+        const hasKey = native && native.keychainOk === false
+            ? `key:error:${native.keychainStatus}`
+            : (native && native.hasApiKey ? "key:on" : "key:off");
         $("debug-note").textContent =
             `${DEV_BUILD} / ${res && res.backgroundBuild ? res.backgroundBuild : "bg?"} / ${nativeBuild} / ${hasKey}`;
         $("debug-details").textContent = JSON.stringify({
@@ -179,7 +186,10 @@ async function init() {
             $("api-key").value = "";
             setStatus($("key-status"), "保存しました", "ok");
         } else {
-            setStatus($("key-status"), "保存に失敗しました", "warn");
+            const status = res && typeof res.keychainStatus === "number"
+                ? `（Keychain ${res.keychainStatus}）`
+                : "";
+            setStatus($("key-status"), `保存に失敗しました${status}`, "warn");
         }
     });
     $("delete-key").addEventListener("click", async () => {

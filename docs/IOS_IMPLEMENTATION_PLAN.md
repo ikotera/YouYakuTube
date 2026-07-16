@@ -27,18 +27,19 @@ iOS 版で新しい要約方式を作るのではなく、次の共有資産を�
 - `manifest.json` は `www.youtube.com` と `m.youtube.com` の両方へ `content.js` を挿入する。
 - JavaScript、CSS、フォント、Gemini 通信処理は macOS・iOS の共有リソースになっている。
 - API キーは JavaScript 側へ保存せず、ネイティブ拡張の Keychain から利用する。
-- Xcode 26.6／iOS 26.5 Simulator 向けの署名なし Debug ビルドは成功している。
+- Xcode 26.6／iOS Simulator 向けのローカル ad-hoc 署名 Debug ビルドは成功している。
 - iOS App bundle へ Safari Web Extension、共有 JavaScript、manifest、FOT-Budo が埋め込まれることを確認済みである。
 - iOS 18.6 Simulator へ iOS App をインストールし、Containing App の起動と案内画面表示を確認済みである。
 - `scripts/ios-simulator.sh` で Simulator の build・install・launch を反復できる。
 - debug mode 時に `m.youtube.com` の構造だけを記録する `mobile-page-probe` を追加済みである。
+- iPhone Simulator のデスクトップサイト表示で、字幕取得、KeychainからのAPIキー読込、Gemini要約、タイムスタンプ付きパネル表示まで成功している。
 
 ### 未対応・未検証
 
 - `content.js` は `m.youtube.com` を検出すると `unsupported-mobile-dom` で字幕取得を終了する。
 - iPhone 版 YouTube に、完全な文字起こし DOM が存在するか未確認である。
 - `www.youtube.com` のデスクトップ表示を iPhone Safari で安定して利用できるか未確認である。
-- Native Messaging、Keychain、Gemini 通信を iOS Simulator と実機で未検証である。
+- Native Messaging、Keychain保存・読込、Gemini通信はiOS Simulatorで成功した。削除、再起動後の永続性、実機では未検証である。
 - Manifest V3 の background が停止・再起動された場合に、処理中ジョブを復元できない。
 - モバイル画面での要約パネル、時刻リンク、自動再生抑制を実機で未検証である。
 
@@ -51,7 +52,7 @@ iOS 版で新しい要約方式を作るのではなく、次の共有資産を�
 | P0 | 自動テスト | JavaScript／Swift の test target がない | Page Adapter 導入前に純粋関数と DOM fixture のテスト境界を作る |
 | P1 | iOS パネル | `is-sheet` はあるが mobile 経路から未使用である | Safe Area、dynamic viewport、44pt タッチ領域を Simulator で確認する |
 | P1 | Containing App | 機能拡張有効化の短い案内だけである | API キーとサイト権限を含むオンボーディングへ段階的に拡張する |
-| P1 | 署名設定 | iOS App と Extension の Development Team が揃っていない | Simulator 期間は署名なし、加入後に両 target を同じ Team へ設定する |
+| P1 | 署名設定 | iOS App と Extension の Development Team が揃っていない | Simulator 期間はローカル ad-hoc 署名、加入後に両 target を同じ Team へ設定する |
 | P2 | 最低 OS | Deployment Target は iOS 15.0 だが iOS 15 runtime がない | iOS 15 はコンパイル互換性のみ。Beta 前に最低対応 OS を再判断する |
 
 現行 `content.js` は desktop selector、字幕完全性判定、画面 UI、自動再生制御を一つのファイルに持つ。Page Adapter 導入時もファイル分割自体を目的にせず、まず selector と navigation 差分だけを明示的な境界へ移し、macOS の安定経路を固定する。
@@ -69,6 +70,10 @@ iPhone 16 Pro／iOS 18.6 Simulator、Safari 18.6、`m.youtube.com` で最初の 
 | 文字起こし UI | 関連ボタン、panel、segment を検出できず | 完全字幕 DOM が存在しないとはまだ判定できない |
 
 この結果は「字幕 DOM がない」という Gate C の証拠ではなく、「現在の静的 selector probe では文字起こし経路を発見できなかった」という一次結果である。次は Safari Web Inspector で watch ページの実ルート、説明 UI、開いた後の文字起こし UI、open shadow root の有無を調べ、必要なら構造だけを収集する第二段 probe を追加する。
+
+同じ Simulator で「デスクトップ用Webサイトを表示」を選ぶと、既存のdesktop字幕経路で字幕取得、Gemini要約、タイムスタンプ付きパネル表示まで成功した。これはGate Bの有力な成立証拠である。ただし、固定動画群で字幕の完全性を確認するまでは暫定判定とする。
+
+APIキー保存は当初 `errSecMissingEntitlement`（`-34018`）で失敗した。原因は `scripts/ios-simulator.sh` が署名を無効化し、Safari Extensionに `application-identifier` と `keychain-access-groups` のどちらも存在しなかったことである。Simulatorでもローカルad-hoc署名を行い、Extensionへ専用のKeychain access group entitlementを付与する構成へ修正した。修正版でAPIキーの保存・読込とGemini要約の成功を確認済みである。
 
 ## 3. 基本方針
 

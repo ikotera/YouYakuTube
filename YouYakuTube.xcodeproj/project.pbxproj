@@ -436,6 +436,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"YouYakuTube Extension.entitlements",
 			);
 			target = 7E94D2673006A32200A4EBE4 /* YouYakuTube Extension (iOS) */;
 		};
@@ -1526,6 +1527,7 @@
 		7E94D2983006A32200A4EBE4 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "iOS (Extension)/YouYakuTube Extension.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -1561,6 +1563,7 @@
 		7E94D2993006A32200A4EBE4 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "iOS (Extension)/YouYakuTube Extension.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";

@@ -11,7 +11,7 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260716-stable-v3"
+private let nativeBuild = "native-20260717-ios-keychain-v4"
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
@@ -19,7 +19,7 @@ enum KeychainStore {
     private static let service = "com.youyakutube.gemini"
     private static let account = "apiKey"
 
-    static func saveApiKey(_ key: String) -> Bool {
+    static func saveApiKey(_ key: String) -> OSStatus {
         let data = Data(key.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -31,11 +31,10 @@ enum KeychainStore {
         var attributes = query
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        return status == errSecSuccess
+        return SecItemAdd(attributes as CFDictionary, nil)
     }
 
-    static func loadApiKey() -> String? {
+    static func loadApiKeyWithStatus() -> (key: String?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -45,19 +44,21 @@ enum KeychainStore {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard status == errSecSuccess, let data = item as? Data else { return (nil, status) }
+        return (String(data: data, encoding: .utf8), status)
     }
 
-    @discardableResult
-    static func deleteApiKey() -> Bool {
+    static func loadApiKey() -> String? {
+        loadApiKeyWithStatus().key
+    }
+
+    static func deleteApiKey() -> OSStatus {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        let status = SecItemDelete(query as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        return SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -639,20 +640,42 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             if key.isEmpty {
                 respond(context, with: ["ok": false, "error": "empty key"])
             } else {
-                let ok = KeychainStore.saveApiKey(key)
-                DebugLogStore.record("set-api-key", details: ["ok": ok])
-                respond(context, with: ["ok": ok])
+                let status = KeychainStore.saveApiKey(key)
+                let ok = status == errSecSuccess
+                let error = ok ? "" : (SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)")
+                DebugLogStore.record("set-api-key", details: [
+                    "ok": ok,
+                    "keychainStatus": Int(status),
+                ])
+                respond(context, with: [
+                    "ok": ok,
+                    "errorKind": ok ? "" : "keychain",
+                    "error": error,
+                    "keychainStatus": Int(status),
+                ])
             }
 
         case "deleteApiKey":
-            let deleted = KeychainStore.deleteApiKey()
-            DebugLogStore.record("delete-api-key", details: ["ok": deleted])
-            respond(context, with: ["ok": deleted])
+            let status = KeychainStore.deleteApiKey()
+            let deleted = status == errSecSuccess || status == errSecItemNotFound
+            DebugLogStore.record("delete-api-key", details: [
+                "ok": deleted,
+                "keychainStatus": Int(status),
+            ])
+            respond(context, with: [
+                "ok": deleted,
+                "errorKind": deleted ? "" : "keychain",
+                "keychainStatus": Int(status),
+            ])
 
         case "getStatus":
+            let keyResult = KeychainStore.loadApiKeyWithStatus()
+            let keychainOk = keyResult.status == errSecSuccess || keyResult.status == errSecItemNotFound
             respond(context, with: [
                 "ok": true,
-                "hasApiKey": KeychainStore.loadApiKey() != nil,
+                "hasApiKey": keyResult.key != nil,
+                "keychainOk": keychainOk,
+                "keychainStatus": Int(keyResult.status),
                 "logPath": DebugLogStore.logURL.path,
                 "logFileExists": FileManager.default.fileExists(atPath: DebugLogStore.logURL.path)
             ])

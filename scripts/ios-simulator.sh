@@ -1,7 +1,7 @@
 #!/bin/sh
 
-# Apple Developer Program 加入前でも、iOS Simulator へ Safari Web Extension を
-# build / install / launch できるようにする開発用ランナー。
+# Apple Developer Program 加入前でも、iOS Simulator のローカル ad-hoc 署名で
+# Safari Web Extension を build / install / launch できるようにする開発用ランナー。
 set -eu
 
 action="${1:-all}"
@@ -41,7 +41,6 @@ build_app() {
         -configuration Debug \
         -destination "platform=iOS Simulator,id=${udid}" \
         -derivedDataPath "${derived_data_path}" \
-        CODE_SIGNING_ALLOWED=NO \
         build
 }
 

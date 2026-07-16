@@ -14,6 +14,8 @@ Apple Developer Program 加入前に、iOS Simulator で次を反復確認する
 
 Apple 公式資料では、Safari Web Extension は iOS Simulator で加入前にテストできる一方、実機テストには Apple Developer Program のメンバー資格が必要とされている。
 
+SimulatorビルドでもKeychainを使うため、署名は無効化せず、Xcodeの `Sign to Run Locally` によるローカルad-hoc署名を使用する。Safari Extensionには `keychain-access-groups` entitlementが必要である。
+
 ## 1. 利用可能な Simulator を確認する
 
 ```bash
