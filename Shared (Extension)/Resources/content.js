@@ -4,7 +4,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260716-key-points-conclusion-v8";
+const DEV_BUILD = "dev-20260717-ios-probe-v1";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -27,6 +27,7 @@ let cachedPageSettings = null;
 let transcriptAttemptGeneration = 0;
 let activeTranscriptAttempt = null;
 let automaticSummaryVideoId = "";
+let lastMobilePageProbeKey = "";
 
 // ---- 動画情報と設定 -----------------------------------------------------------
 
@@ -61,6 +62,9 @@ if (browser.storage && browser.storage.onChanged) {
                 if (key === "autoSummarizeOnWatchOpen" &&
                     cachedPageSettings.autoSummarizeOnWatchOpen) {
                     scheduleAutomaticSummary();
+                }
+                if (key === "debugMode" && cachedPageSettings.debugMode) {
+                    scheduleMobilePageProbe();
                 }
             }
         }
@@ -119,7 +123,9 @@ function injectStyles() {
     max-width: 100vw;
     border-radius: 14px 14px 0 0;
     height: min(90vh, 840px);
-    max-height: 90vh;
+    height: min(90dvh, 840px);
+    max-height: calc(100vh - env(safe-area-inset-top));
+    max-height: calc(100dvh - env(safe-area-inset-top));
 }
 #${PANEL_ID} .youyaku-header {
     position: relative;
@@ -153,6 +159,18 @@ function injectStyles() {
     font-size: 16px;
     line-height: 1.62;
     font-weight: 400;
+}
+#${PANEL_ID}.is-sheet .youyaku-header {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+}
+#${PANEL_ID}.is-sheet .youyaku-body {
+    padding-left: max(18px, env(safe-area-inset-left));
+    padding-right: max(18px, env(safe-area-inset-right));
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+#${PANEL_ID}.is-sheet .youyaku-header button {
+    min-height: 44px;
 }
 #${PANEL_ID} .youyaku-body * {
     font-family: "YouYakuTube Budo", system-ui, -apple-system, sans-serif;
@@ -459,6 +477,54 @@ function buttonLabelSamples(pattern, limit = 12) {
         .slice(0, limit);
 }
 
+// mobile YouTube の実DOMを実装前に比較するための軽量診断。
+// 字幕本文、Cookie、アカウント情報は収集せず、要素の有無と件数だけを記録する。
+function mobilePageProbe() {
+    const selectorCounts = {};
+    const selectors = [
+        "ytm-watch",
+        "ytm-watch-metadata",
+        "ytm-slim-video-metadata-section",
+        "ytm-expandable-video-description-body-renderer",
+        "ytm-engagement-panel",
+        "ytm-transcript-renderer",
+        "transcript-segment-view-model",
+        "yt-transcript-segment-renderer",
+        "ytd-transcript-segment-renderer",
+        "[data-target-id*='transcript' i]",
+        "[target-id*='transcript' i]",
+    ];
+    for (const selector of selectors) {
+        selectorCounts[selector] = document.querySelectorAll(selector).length;
+    }
+
+    const video = document.querySelector("video");
+    const visualViewport = window.visualViewport;
+    return {
+        hostname: location.hostname,
+        pathname: location.pathname,
+        videoId: currentWatchVideoId() || "",
+        language: document.documentElement.lang || "",
+        userAgent: navigator.userAgent,
+        viewport: {
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            visualWidth: visualViewport ? Math.round(visualViewport.width) : null,
+            visualHeight: visualViewport ? Math.round(visualViewport.height) : null,
+            scale: visualViewport ? visualViewport.scale : null,
+        },
+        video: video ? {
+            found: true,
+            durationSeconds: Number.isFinite(video.duration) ? Math.round(video.duration) : null,
+            paused: video.paused,
+            readyState: video.readyState,
+        } : { found: false },
+        selectorCounts,
+        transcriptButtonLabels: buttonLabelSamples(/文字起こし|transcript|字幕|captions?/i, 20),
+        panelProbe: transcriptPanelProbe(),
+    };
+}
+
 // 「文字起こしを表示 / Show transcript」ボタンを押す（aria-label とテキストの両方で判定）。
 function findTranscriptButtonInDescription() {
     const section = document.querySelector("ytd-video-description-transcript-section-renderer");
@@ -731,7 +797,15 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal) {
         routeFailure = transcriptRouteFailure(expectedVideoId);
     }
     if (signal.aborted || generation !== transcriptAttemptGeneration) routeFailure = "navigation-changed";
-    if (routeFailure) return { ok: false, reason: routeFailure, attempts, scrollDelta: window.scrollY - startedScrollY };
+    if (routeFailure) {
+        return {
+            ok: false,
+            reason: routeFailure,
+            attempts,
+            scrollDelta: window.scrollY - startedScrollY,
+            pageProbe: routeFailure === "unsupported-mobile-dom" ? mobilePageProbe() : null,
+        };
+    }
 
     let lines = transcriptSegmentsFromDom();
     const existingQuality = transcriptQuality(lines);
@@ -836,6 +910,26 @@ function logEvent(event, details = {}) {
     } catch (_) {}
 }
 
+async function scheduleMobilePageProbe() {
+    if (!isMobile || location.pathname !== "/watch") return;
+    const settings = await loadPageSettings();
+    if (!settings.debugMode) return;
+
+    const videoId = currentWatchVideoId() || "";
+    const probeKey = `${location.href}|${videoId}`;
+    if (lastMobilePageProbeKey === probeKey) return;
+    lastMobilePageProbeKey = probeKey;
+
+    // SPA 遷移直後の未完成DOMを避けつつ、ページ操作やスクロールは行わない。
+    window.setTimeout(() => {
+        if (location.pathname !== "/watch" || currentWatchVideoId() !== videoId) return;
+        logEvent("mobile-page-probe", {
+            videoId,
+            probe: mobilePageProbe(),
+        });
+    }, 1200);
+}
+
 async function pollSummaryJob(jobId) {
     for (let i = 0; i < 320; i++) {
         await delay(1500);
@@ -887,7 +981,7 @@ async function requestSummary(button, videoId) {
     let response;
     try {
         const dom = await fetchTranscriptFromPageDom(videoId);
-        logEvent("inline-transcript", { videoId, ok: !!(dom && dom.ok), lineCount: (dom && dom.lineCount) || 0, reason: (dom && dom.reason) || "", source: (dom && dom.source) || "", quality: (dom && dom.quality) || null, segmentCount: (dom && dom.segmentCount) || 0, scrollDelta: (dom && dom.scrollDelta) || 0, engagementPanels: (dom && dom.engagementPanels) || [], attempts: (dom && dom.attempts) || [], panelProbe: (dom && dom.panelProbe) || null });
+        logEvent("inline-transcript", { videoId, ok: !!(dom && dom.ok), lineCount: (dom && dom.lineCount) || 0, reason: (dom && dom.reason) || "", source: (dom && dom.source) || "", quality: (dom && dom.quality) || null, segmentCount: (dom && dom.segmentCount) || 0, scrollDelta: (dom && dom.scrollDelta) || 0, engagementPanels: (dom && dom.engagementPanels) || [], attempts: (dom && dom.attempts) || [], panelProbe: (dom && dom.panelProbe) || null, pageProbe: (dom && dom.pageProbe) || null });
         if (!dom || !dom.ok || !dom.text) {
             response = {
                 ok: false,
@@ -1480,6 +1574,7 @@ function start() {
     const handleNavigationStart = () => {
         cancelTranscriptAttempt("youtube-navigation");
         clearInitialPauseTimers();
+        lastMobilePageProbeKey = "";
         userAllowedPlaybackVideoId = "";
         userPlayIntentUntil = 0;
         automaticSummaryVideoId = "";
@@ -1491,10 +1586,12 @@ function start() {
     const handleNavigationReady = () => {
         injectWatchButtonWithRetries();
         scheduleInitialPause();
+        scheduleMobilePageProbe();
     };
 
     injectWatchButtonWithRetries();
     scheduleInitialPause();
+    scheduleMobilePageProbe();
     // yt-navigate-finish 時点では URL と ytd-watch-flexy の video-id がずれることがある。
     // page-data-updated でも再確認し、両者が一致した場合だけボタンを注入する。
     window.addEventListener("yt-navigate-start", handleNavigationStart);
