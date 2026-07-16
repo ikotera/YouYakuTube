@@ -191,3 +191,33 @@ YouYakuTube は当初、一覧サムネイルからGemini APIへYouTube URLを�
 - `node --check` で `content.js` と `background.js` の構文を確認した。
 - macOS Debugを署名なしでビルドし、`** BUILD SUCCEEDED **` を確認した。
 - 共有Swiftを含む `YouYakuTube Extension (iOS)` もiOS Simulator SDK向け・署名なしでビルド成功した。
+
+## 2026-07-16 旧DOMの2行誤認とGemini 3.1 Flash Liteへの移行
+
+### `Qh6jg3FymXY` が字幕ありでも失敗した原因
+
+- Safariログでは旧形式 `ytd-transcript-segment-renderer` が192件、timestamp行も192件存在したが、抽出結果は2件だった。
+- 当時の複合セレクタは `[class*='transcript-segment']` を含み、`style-scope ytd-transcript-segment-list-renderer` を持つ2個の外側ラッパーにも一致した。
+- その後の「他候補を包含する外側要素だけ残す」処理により、本来の192行が全て捨てられ、2ラッパーだけが残った。
+- semantic row tagを最優先し、それが0件の場合だけmodern host classへフォールバックするよう修正した。曖昧なclass部分一致は廃止した。
+- パネル本文からの汎用抽出も常に比較し、構造化抽出より多い時刻付き行を得た場合は汎用結果を採用する。
+- agent-browserで同じ構造を再現したところ、旧ロジック2件、新ロジック192件、パース結果192件（先頭0:00、末尾3:11）となった。
+
+### モデルとレート制御
+
+- 公式モデルページとchangelogで安定版コード `gemini-3.1-flash-lite` を確認し、background、popup、保存済み旧既定値の移行処理へ反映した。
+- ユーザーのAI Studio画面に表示された当該プロジェクトの無料枠は15 RPM / 250K TPM / 500 RPDだった。この値はプロジェクト・ティア・時期で変わり得るため、実装上の選定根拠は今回の表示値とする。
+- 15 RPMの理論間隔4秒に対し、20%の余裕を持つ5秒間隔、最大12 RPMへ変更した。初回と5xx再試行は同じFIFOを通る。
+- 以前の429ログは `GenerateRequestsPerDayPerProjectPerModel-FreeTier` であり、RPMではなくRPD超過だった。`PerDay`を検出した場合は `daily-quota` と分類する。
+- 日次上限到達後はモデル別の停止期限をUserDefaultsへ保存し、次の太平洋時間午前0時までHTTP送信を止める。UIにはリセット日時を表示する。
+- 同じモデルの要求が既にFIFO待機中だった場合も、日次上限応答を即座に返してキューから除外し、リセット時刻まで待ち続けてUI側がタイムアウトする状態を防ぐ。
+- 短期429は従来どおりHTTP `Retry-After` とRPC `retryDelay`を尊重する。
+
+### エラー表示と検証
+
+- `caption-unavailable` を専用表示にし、部分取得と字幕未検出をユーザー向けに分けた。
+- default errorから内部のresponse keys表示を削除した。
+- `node --check`（content/background/popup）、`git diff --check`、macOS Debug、iOS Simulator Debugが成功した。
+- agent-browserの実YouTubeセッションは動画ページを開けた後にDOM評価コマンドが停止した。回帰DOM検証は成功しているが、ログイン済みSafariでの実動画受け入れ確認は引き続き必要。
+
+公式参照: [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite)、[Gemini API changelog](https://ai.google.dev/gemini-api/docs/changelog)、[Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)

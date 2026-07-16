@@ -3,10 +3,10 @@
 
 "use strict";
 
-const DEV_BUILD = "popup-20260716-0158";
+const DEV_BUILD = "popup-20260716-gemini-31-lite";
 
 const DEFAULTS = {
-    geminiModel: "gemini-3.5-flash",
+    geminiModel: "gemini-3.1-flash-lite",
     customPrompt: "",
     cacheEnabled: true,
     autoOpenYouTubeGemini: true,
@@ -45,6 +45,10 @@ async function refreshKeyStatus() {
 
 async function loadSettings() {
     const cfg = { ...DEFAULTS, ...(await browser.storage.local.get(Object.keys(DEFAULTS))) };
+    if (cfg.geminiModel === "gemini-3.5-flash") {
+        cfg.geminiModel = DEFAULTS.geminiModel;
+        await browser.storage.local.set({ geminiModel: cfg.geminiModel });
+    }
     $("model").value = cfg.geminiModel;
     $("prompt").value = cfg.customPrompt;
     $("cache-enabled").checked = cfg.cacheEnabled;

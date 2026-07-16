@@ -40,7 +40,7 @@ reason: caption-tracks-not-found
 
 ### 症状
 
-現在は `caption-unavailable` としてパネル表示されるが、ユーザーにとって「本当に字幕がない」のか「取得実装が失敗した」のか区別しにくい。
+`caption-unavailable` 専用表示は実装済み。文字起こしパネルを検出したが完全取得できなかった場合と、字幕自体を検出できなかった場合を簡潔に分ける。今後は失敗理由ごとの自動フォールバック要否を検討する。
 
 ### 方針案
 
@@ -133,10 +133,10 @@ reason: caption-tracks-not-found
 - ログ機能の3改善（native ログ・5MB ローテーション・popup パス表示）を実装し、`set-api-key` の native 行で稼働確認済み。
 
 ### 未解決・要対応
-- **T4（要修正）**: 現行 native は `v1beta/interactions` + `gemini-3.5-flash` を使用。Google 公式は Interactions を Beta とし安定運用は `generateContent` を推奨。**安定版 `generateContent` + 検証済みモデル名**へ要変更。ヘッダは `x-goog-api-key`。
+- **T4（解決）**: 通常経路は `generateContent` + 公式安定版コード `gemini-3.1-flash-lite` を使用する。旧既定値を保存済みの場合も自動移行する。ヘッダは `x-goog-api-key`。
 - **字幕 `caption-empty`**: 一覧ページからは `captionTracks` が原理的に取りにくい（/watch でのみ安定取得）。`timedtext` は pot トークン要求で空になる場合あり。→ ② は /watch のページ文脈で取得、③ は R&D。
 - **429 ガード（全 API 経路に必須）**: 同時1件・最小送信間隔・`Retry-After` 尊重・**日次上限ガード**・強キャッシュ。無料枠での連打 429 を防ぐ。
-- **モデル名の実在確認**: `gemini-3.5-flash` は未検証。動画/テキスト対応の現行モデルを DocumentationSearch / WebSearch で確認して既定に。
+- **モデル名の実在確認（解決）**: 公式モデルページとchangelogで `gemini-3.1-flash-lite` の安定版コードを確認した。
 
 ### 今後の検討事項
 - ③ の「非表示ウインドウ」は Safari では非現実的（offscreen 非対応・window 可視・/watch は iframe 不可）。ウインドウ無しの background fetch / InnerTube、ホバー先読みで代替。
@@ -214,14 +214,41 @@ reason: caption-tracks-not-found
 
 ### 現在のAPI送信上限
 - キャッシュmiss時だけGemini APIを使う。キャッシュhitは0回。
-- 初回送信、別動画の送信、5xx再試行を区別せず、全HTTP送信開始を最低65秒空ける。最大は約0.92 request/分。
-- 1要約は通常1回、5xxが続く場合は最大3回のHTTP呼び出し。ただし各回の間隔も最低65秒。
+- 初回送信、別動画の送信、5xx再試行を区別せず、全HTTP送信開始を最低5秒空ける。最大は12 request/分で、15 RPMに20%の余裕を持たせる。
+- 1要約は通常1回、5xxが続く場合は最大3回のHTTP呼び出し。ただし各回の間隔も最低5秒。
 - 同一の動画・設定・字幕fingerprintの同時要求は既存の `inFlight` に合流する。
-- 429後は返された待機時間または65秒の長い方を待つ。
+- 短期429後は返された待機時間または5秒の長い方を待つ。RPD超過後は次の太平洋時間午前0時まで送信しない。
 
 ### 残課題
 - [ ] Safari実機の問題動画 `Uz3gJqdAJYE` で、2行時点では送信されず、最終的に完全字幕を取得できることを確認する。
 - [ ] Safariで成功動画、字幕なし動画、問題動画、SPA連続遷移を順に試し、スクロール量が0のままか確認する。
-- [ ] `gemini-http-dispatched` の時刻差が65秒以上であること、429後の `cooldownSeconds` が反映されることを実ログで確認する。
-- [ ] TPM/RPDに対する日次・トークン予算のローカルガードを追加するか判断する。現在の65秒ゲートはRPM対策であり、Gemini側の総トークン量・日次枠までは保証しない。
+- [ ] `gemini-http-dispatched` の時刻差が5秒以上であること、短期429後の `cooldownSeconds` が反映されることを実ログで確認する。
+- [x] RPD超過後のローカルガードを追加した。TPMの事前推定とRPD到達前のローカルカウンタは未実装。
 - [ ] agent-browserは未ログインYouTubeとSafariのログイン済みYouTubeで字幕可否が異なる場合がある。認証状態差を含む自動受け入れ手順を整備する。
+
+---
+
+## 12. 2026-07-16 旧DOM誤認・Gemini 3.1 Flash Lite・日次上限
+
+### 解消した問題
+
+- [x] `Qh6jg3FymXY` の旧DOMで192字幕行を2個の外側ラッパーとして誤認していた。曖昧な `[class*='transcript-segment']` を削除し、`ytd-transcript-segment-renderer` 等のsemantic rowを優先した。
+- [x] 非表示の古いtranscript panelがmodern hostとして残る場合を除外した。
+- [x] 構造化抽出が部分的な場合、panel `innerText` からの時刻付き抽出と比較して行数が多い方を採用する。
+- [x] `caption-unavailable` 専用メッセージを追加し、内部のresponse keysをUIへ漏らさない。
+- [x] 既定モデルを `gemini-3.1-flash-lite` へ変更し、保存済みの旧既定 `gemini-3.5-flash` も移行する。
+- [x] 当該プロジェクトの15 RPMに合わせ、HTTP開始間隔を5秒（最大12 RPM）へ調整した。
+- [x] `PerDay` QuotaFailureを `daily-quota` として分類し、太平洋時間の次の午前0時までモデル別に永続ブロックする。
+
+### 残課題
+
+- [ ] Safari実機で `Qh6jg3FymXY` の192行相当が取得され、完全性判定を通って要約されることを確認する。
+- [ ] Safari実機ログで連続HTTP開始が5秒以上離れることを確認する。
+- [ ] 250K TPMの事前推定・抑制は未実装。現状はサーバーの429と `Retry-After` に従う。
+- [ ] RPDは超過後の無駄な再送を止めるが、ローカルで成功回数を数えて上限到達を事前予告する機能は未実装。
+
+### 検証
+
+- agent-browserの回帰DOMで旧ロジック2行、新ロジック192行、解析結果192行を確認した。
+- 実YouTubeへのagent-browser接続はページを開けたが、その後のDOM評価が応答しなかったため、ログイン済みSafariでの実ページ確認を残した。
+- `node --check`、`git diff --check`、macOS Debug、iOS Simulator Debugはいずれも成功した。

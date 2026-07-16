@@ -4,7 +4,7 @@
 
 "use strict";
 
-const BACKGROUND_BUILD = "bg-20260716-quality-cache-v2";
+const BACKGROUND_BUILD = "bg-20260716-gemini-31-lite-v3";
 const CACHE_SCHEMA_VERSION = "caption-v2";
 const LOG_KEY = "youyaku:logs";
 const MAX_LOGS = 500;
@@ -17,7 +17,7 @@ let logMirrorSuccessLogged = false;
 let logGeneration = 0;
 
 const DEFAULTS = {
-    geminiModel: "gemini-3.5-flash",
+    geminiModel: "gemini-3.1-flash-lite",
     promptVersion: "v1",
     language: "ja",
     cacheEnabled: true,
@@ -95,7 +95,13 @@ function buildPrompt(cfg, detail, sourceMode) {
 
 async function loadConfig() {
     const stored = await browser.storage.local.get(Object.keys(DEFAULTS));
-    return { ...DEFAULTS, ...stored };
+    const cfg = { ...DEFAULTS, ...stored };
+    // 旧既定値を保存済みの環境も、今回選定した安定版へ自動移行する。
+    if (cfg.geminiModel === "gemini-3.5-flash") {
+        cfg.geminiModel = DEFAULTS.geminiModel;
+        await browser.storage.local.set({ geminiModel: cfg.geminiModel });
+    }
+    return cfg;
 }
 
 function sanitizeLogDetails(value, depth = 0) {
@@ -1402,6 +1408,7 @@ async function summarize(request) {
                 errorKind: response && response.errorKind,
                 httpStatus: response && response.httpStatus,
                 retryAfter: response && response.retryAfter,
+                quotaResetAt: response && response.quotaResetAt,
                 queueWaitMs: response && response.queueWaitMs,
                 quotaDiagnostics: response && response.quotaDiagnostics,
                 nativeBuild: response && response.nativeBuild,

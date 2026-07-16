@@ -4,7 +4,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260716-qa-complete-transcript";
+const DEV_BUILD = "dev-20260716-dom-row-priority-v2";
 const PROCESSED_ATTR = "data-youyaku-attached";
 const BUTTON_CLASS = "youyaku-summary-button";
 const PANEL_ID = "youyaku-panel";
@@ -429,6 +429,9 @@ function transcriptViewHost() {
 
 function transcriptElementIsRendered(el) {
     if (!el || el.closest("[hidden]")) return false;
+    const engagementPanel = el.closest("ytd-engagement-panel-section-list-renderer");
+    const panelVisibility = engagementPanel && engagementPanel.getAttribute("visibility") || "";
+    if (/HIDDEN/i.test(panelVisibility)) return false;
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
     return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
@@ -487,14 +490,19 @@ function transcriptPanelContainer() {
 
 function transcriptSegmentElements(container) {
     if (!container) return [];
-    const selectors = [
+    const semanticSelectors = [
         "transcript-segment-view-model",
         "ytd-transcript-segment-renderer",
         "yt-transcript-segment-renderer",
-        "[class*='TranscriptSegmentViewModelHost']",
-        "[class*='transcript-segment']",
     ].join(", ");
-    return Array.from(container.querySelectorAll(selectors)).filter((segment, index, all) =>
+    const semanticRows = Array.from(container.querySelectorAll(semanticSelectors));
+    const candidates = semanticRows.length
+        ? semanticRows
+        // 未知の modern DOM だけに限定した後方互換フォールバック。
+        // `class*='transcript-segment'` は Polymer の scope class を持つ外側ラッパーまで
+        // 一致し、実際の全字幕行を捨てるため使用しない。
+        : Array.from(container.querySelectorAll("[class*='TranscriptSegmentViewModelHost']"));
+    return candidates.filter((segment, index, all) =>
         !all.some((other, otherIndex) => otherIndex !== index && other.contains(segment))
     );
 }
@@ -549,11 +557,10 @@ function transcriptSegmentsFromDom() {
             lines.push(timestamp ? `[${timestamp}] ${text}` : text);
         }
     }
-    // セグメント要素で取れない（modern view 等・要素名不明）場合は innerText から汎用抽出。
-    if (!lines.length) {
-        return transcriptTextFromPanel();
-    }
-    return lines;
+    // YouTube の class 変更やラッパー誤認に備え、パネル本文からも独立に抽出する。
+    // 構造化抽出が部分的な場合は、より多くの時刻付き行を得た方を採用する。
+    const panelLines = transcriptTextFromPanel(container);
+    return panelLines.length > lines.length ? panelLines : lines;
 }
 
 // パネルが読込中（スピナー表示）かどうか。
@@ -565,8 +572,8 @@ function panelIsLoading(panel) {
 
 // modern transcript view など要素名不明の場合の汎用抽出。
 // パネルの innerText から「タイムスタンプ + テキスト」の行だけを取り出す。
-function transcriptTextFromPanel() {
-    const container = transcriptViewHost() || transcriptPanelContainer();
+function transcriptTextFromPanel(root) {
+    const container = root || transcriptViewHost() || transcriptPanelContainer();
     if (!container) return [];
     const raw = (container.innerText || "").split("\n").map((s) => s.trim()).filter(Boolean);
     const lines = [];
@@ -1257,6 +1264,23 @@ function renderErrorHtml(kind, response) {
         case "rate-limit":
             return `<p class="youyaku-error">Gemini のレート制限に達しました。</p>
                     <p class="youyaku-muted">${response && response.retryAfter ? `約 ${escapeHtml(response.retryAfter)} 秒後に` : "しばらくしてから"}「再生成」で再試行してください。</p>`;
+        case "daily-quota": {
+            const resetDate = response && response.quotaResetAt ? new Date(response.quotaResetAt) : null;
+            const resetText = resetDate && !Number.isNaN(resetDate.getTime())
+                ? resetDate.toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" })
+                : "太平洋時間の午前0時以降";
+            const modelName = response && response.model ? response.model : "gemini-3.1-flash-lite";
+            return `<p class="youyaku-error">${escapeHtml(modelName)} の本日の無料枠を使い切りました。</p>
+                    <p class="youyaku-muted">${escapeHtml(resetText)}に「再生成」で再試行してください。</p>`;
+        }
+        case "caption-unavailable": {
+            const reason = response && response.captionStatus && response.captionStatus.reason;
+            const partial = reason === "transcript-partial-timeout" || reason === "transcript-segments-unparsed";
+            return `<p class="youyaku-error">要約に必要な字幕を取得できませんでした。</p>
+                    <p class="youyaku-muted">${partial
+                        ? "文字起こしパネルは見つかりましたが、完全な字幕として読み取れませんでした。ページを再読み込みして再試行してください。"
+                        : "YouTube の文字起こしが利用できる動画で、ページを再読み込みして再試行してください。"}</p>`;
+        }
         case "unavailable-video": {
             const detail = response && response.error ? `<p class="youyaku-muted">${escapeHtml(response.error)}</p>` : "";
             return `<p class="youyaku-error">この動画は URL 直接要約の対象外です（非公開・限定公開の可能性）。</p>${detail}`;
@@ -1272,7 +1296,6 @@ function renderErrorHtml(kind, response) {
             if (response && response.contentBuild) details.push(response.contentBuild);
             if (response && response.nativeBuild) details.push(response.nativeBuild);
             if (response && response.backgroundBuild) details.push(response.backgroundBuild);
-            if (response && typeof response === "object") details.push(`keys=${Object.keys(response).join(",")}`);
             return `<p class="youyaku-error">要約を取得できませんでした。</p>
                     <p class="youyaku-muted">${escapeHtml(details.join(" / ") || "不明なエラー")}</p>`;
         }

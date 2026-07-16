@@ -114,7 +114,7 @@ Gemini 呼び出しを**拡張機能のネイティブハンドラ**で行うこ
 - 受信メッセージを解析（type/videoId/url/title/channel）
 - `KeychainStore`（Step 6）から APIキー、共有 UserDefaults からモデル名/プロンプトを取得
 - **字幕テキスト入力**: background が取得できた字幕テキストを Gemini API へ渡し、日本語プロンプトで要約する。URL直接入力は速度面の理由で現行経路から外す。
-- 最大 2 回再試行、180s タイムアウト。初回・再試行を含む全HTTP送信を拡張全体で直列化し、送信開始間隔を最低65秒空ける
+- 最大 2 回再試行、180s タイムアウト。初回・再試行を含む全HTTP送信を拡張全体で直列化し、Gemini 3.1 Flash Lite の15 RPM枠に対して送信開始間隔を最低5秒（最大12 RPM）空ける
 - 返却: 解析済み JSON（失敗時はプレーンテキスト fallback）。**キーはログ/返却に一切含めない**
 - 新規補助型を同ターゲットに追加: `GeminiClient.swift`, `SummaryModels.swift`（Codable）, `KeychainStore.swift`, `AppSettings.swift`
 
@@ -122,7 +122,7 @@ Gemini 呼び出しを**拡張機能のネイティブハンドラ**で行うこ
 - 無料 Apple ID 前提では App Groups / Keychain Sharing を使わないため、API キー設定は拡張ポップアップで行う。
 - `popup.html` / `popup.js`:
   - API キー入力 → `sendNativeMessage({ type: "setApiKey" })` → 拡張自身の Keychain に保存
-  - モデル名（既定: `gemini-2.5-flash`、変更可）
+  - モデル名（既定: `gemini-3.1-flash-lite`、変更可。旧既定 `gemini-3.5-flash` は自動移行）
   - 要約プロンプト編集（既定プロンプト + リセット）
   - キャッシュ削除 / 無効化
   - API 利用量・課金状態の外部導線リンク（Google AI Studio）
@@ -199,9 +199,9 @@ Swift 型 UpperCamelCase（`GeminiClient`, `VideoSummaryService`）/ 関数・�
 
 ### 方針 v2 の作業トラック（2026-07-15 改訂2）
 - [ ] T1: ①純正パネル自動化の堅牢化（寛容セレクタ・SPA遷移・重複クリック抑制・グレースフル失敗）
-- [ ] T2: ②/watch で字幕取得 → generateContent(テキスト)要約。全API経路に 429 ガード（同時1件/最小間隔/Retry-After/日次上限/強キャッシュ）
+- [x] T2: ②/watch で字幕取得 → generateContent(テキスト)要約。全API経路に 429 ガード（同時1件/最小間隔/Retry-After/日次上限サーキットブレーカー/強キャッシュ）
 - [ ] T3: ③サムネ裏技取得の R&D（background fetch → ytInitialPlayerResponse / InnerTube youtubei/v1/player、ホバー先読み）
-- [ ] T4: interactions/gemini-3.5-flash を安定版 generateContent + 検証済みモデルへ修正
+- [x] T4: 通常経路を安定版 generateContent + `gemini-3.1-flash-lite` へ修正
 - [ ] T5: Safari 実機 / iOS Simulator 受け入れ検証
 
 ### 方針 v3 の追加作業（2026-07-16）
@@ -216,6 +216,8 @@ Swift 型 UpperCamelCase（`GeminiClient`, `VideoSummaryService`）/ 関数・�
 - [x] 通常経路をcontent内のsingle-flight 1回に限定し、backgroundの重複DOM取得と600ms pollを廃止する。
 - [x] URL動画IDと `ytd-watch-flexy[video-id]` の一致を確認し、SPA遷移時の処理を中断する。
 - [x] desktop watch以外（mobile/Shorts）を早期に非対応として分類する。
+- [x] 旧DOMのscope classを字幕行と誤認する曖昧セレクタを廃止し、semantic row tagを優先する。構造化抽出とパネル本文抽出のうち行数が多い方を採用する。
+- [x] 非表示の古いtranscript panelを候補から除外する。
 - [ ] Safari実機で成功動画・失敗動画・SPA連続遷移を受け入れ検証する。
 
 ### 字幕完全性・キャッシュ・Geminiレート制御（2026-07-16）
@@ -224,10 +226,22 @@ Swift 型 UpperCamelCase（`GeminiClient`, `VideoSummaryService`）/ 関数・�
 - [x] 部分字幕は `transcript-partial-timeout` として失敗させ、Geminiへ送らない。
 - [x] キャッシュを `caption-v2` へ更新し、字幕本文fingerprintをキーへ追加する。旧キャッシュや別内容の字幕要約は再利用しない。
 - [x] Geminiの初回・5xx再試行を含む全HTTP呼び出しをネイティブ層で1本のFIFOへ直列化する。
-- [x] HTTP送信開始を最低65秒間隔（最大約0.92 request/分）とし、429時は `Retry-After` / `RetryInfo.retryDelay`、未指定時65秒をクールダウンに用いる。
+- [x] Gemini 3.1 Flash Lite のプロジェクト表示値15 RPMに対し、HTTP送信開始を最低5秒間隔（最大12 request/分、20%余裕）とする。429時は `Retry-After` / `RetryInfo.retryDelay` をクールダウンに用いる。
 - [x] 429のクォータ診断はmetric/id/value/model/locationだけをログへ残し、APIキーやproject IDは記録しない。
-- [ ] 日次リクエスト上限とトークン上限のローカルカウンタは未実装。現在のゲートはRPMバーストを防ぐが、Gemini側のTPM/RPD枠を保証しない。
-- [ ] Safari実機で問題動画 `Uz3gJqdAJYE` が完全字幕を取得して要約できること、連続要求が65秒以上離れることをログで確認する。
+- [x] QuotaFailureの `PerDay` を短期レート制限と区別し、モデル別のRPDサーキットブレーカーを次の太平洋時間午前0時までUserDefaultsへ永続化する。
+- [ ] TPM/RPDの事前ローカルカウンタは未実装。RPDはサーバーが超過を返した後の再送を止めるが、上限到達前の予告はしない。
+- [ ] Safari実機で問題動画 `Qh6jg3FymXY` が完全字幕を取得して要約できること、連続要求が5秒以上離れることをログで確認する。
+
+### 2026-07-16 旧DOM・モデル・クォータ追加修正
+
+- `Qh6jg3FymXY` では `ytd-transcript-segment-renderer` が192件ある一方、旧セレクタの `[class*='transcript-segment']` が2個のPolymer scopeラッパーにも一致していた。外側要素だけを残す重複除去と組み合わさり、192行を捨てて2行として処理していた。
+- semantic row tagを先に検索し、存在しない場合だけmodern classへフォールバックする。回帰DOMでは旧ロジック2件、新ロジック192件、解析192件を確認した。
+- 既定モデルを公式の安定版コード `gemini-3.1-flash-lite` へ変更した。ユーザーのAI Studio画面で確認した当該プロジェクトの無料枠は15 RPM / 250K TPM / 500 RPDであり、プロジェクトや時期により変わり得る。
+- 送信ゲートは理論最短4秒に対して5秒を採用し、初回と5xx再試行を含め最大12 RPMに制限する。
+- RPD超過は `daily-quota` として分類し、次の太平洋時間午前0時までモデル別に停止する。UIは短い秒数での再試行を案内せず、リセット日時を表示する。
+- RPD超過時点ですでに同じモデルのFIFOへ並んでいる要求もHTTP送信せず、`daily-quota` を即時返却する。
+- `caption-unavailable` 専用UIを追加し、通常エラー画面から内部レスポンスキーの表示を除去した。
+- 公式参照: [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite)、[Gemini API changelog](https://ai.google.dev/gemini-api/docs/changelog)、[Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
 
 ---
 

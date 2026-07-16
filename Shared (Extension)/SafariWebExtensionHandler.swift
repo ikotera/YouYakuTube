@@ -11,7 +11,7 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260716-rate-gate-v1"
+private let nativeBuild = "native-20260716-gemini-31-lite-v2"
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
@@ -61,18 +61,70 @@ enum KeychainStore {
     }
 }
 
+// MARK: - Gemini 日次上限サーキットブレーカー
+
+/// RPD 超過後に同じモデルへ無駄な再送を行わないよう、次の太平洋時間午前0時まで保持する。
+/// Gemini の日次上限は API キー単位ではなくプロジェクト・モデル単位なのでモデル別に保存する。
+enum GeminiDailyQuotaStore {
+    private static let defaultsKey = "geminiDailyQuotaBlockedUntilByModel"
+    private static let lock = NSLock()
+
+    static func blockedUntil(for model: String, now: Date = Date()) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double] ?? [:]
+        guard let timestamp = stored[model] else { return nil }
+        let date = Date(timeIntervalSince1970: timestamp)
+        if date > now { return date }
+        stored.removeValue(forKey: model)
+        UserDefaults.standard.set(stored, forKey: defaultsKey)
+        return nil
+    }
+
+    static func block(_ model: String, until date: Date) {
+        lock.lock()
+        defer { lock.unlock() }
+        var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double] ?? [:]
+        stored[model] = date.timeIntervalSince1970
+        UserDefaults.standard.set(stored, forKey: defaultsKey)
+    }
+
+    static func nextPacificMidnight(after now: Date = Date()) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? TimeZone(secondsFromGMT: -8 * 3600)!
+        let startOfToday = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: 1, to: startOfToday)
+            ?? now.addingTimeInterval(24 * 60 * 60)
+    }
+
+    static func response(model: String, resetAt: Date) -> [String: Any] {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return [
+            "ok": false,
+            "errorKind": "daily-quota",
+            "error": "Gemini daily request quota reached",
+            "model": model,
+            "retryAfter": max(1, Int(ceil(resetAt.timeIntervalSinceNow))),
+            "quotaResetAt": formatter.string(from: resetAt),
+        ]
+    }
+}
+
 // MARK: - Gemini リクエストゲート
 
 /// 拡張プロセス全体で Gemini への HTTP 呼び出しを直列化する。
-/// 無料枠の最小構成（1 RPM）でも連続クリックや 5xx 再試行がバーストしないよう、
-/// 初回送信と再試行のすべてに同じ送信間隔を適用する。
+/// Gemini 3.1 Flash Lite 無料枠（15 RPM）に20%の余裕を持たせ、
+/// 初回送信と再試行のすべてを最大12 RPMに抑える。
 final class GeminiRequestGate {
     static let shared = GeminiRequestGate()
-    static let minimumIntervalSeconds: TimeInterval = 65
+    static let minimumIntervalSeconds: TimeInterval = 5
 
     private struct PendingRequest {
         let queuedAt: Date
+        let model: String
         let operation: (Int) -> Void
+        let reject: (Int, [String: Any]) -> Void
     }
 
     private let queue = DispatchQueue(label: "com.youyakutube.gemini-request-gate")
@@ -81,10 +133,16 @@ final class GeminiRequestGate {
     private var lastHTTPStartedAt: Date?
     private var cooldownUntil = Date.distantPast
 
-    func enqueue(_ operation: @escaping (Int) -> Void) {
+    func enqueue(model: String, reject: @escaping (Int, [String: Any]) -> Void,
+                 operation: @escaping (Int) -> Void) {
         let queuedAt = Date()
         queue.async {
-            self.pending.append(PendingRequest(queuedAt: queuedAt, operation: operation))
+            self.pending.append(PendingRequest(
+                queuedAt: queuedAt,
+                model: model,
+                operation: operation,
+                reject: reject
+            ))
             DebugLogStore.record("gemini-request-enqueued", details: [
                 "queueDepth": self.pending.count,
                 "minimumIntervalSeconds": Int(Self.minimumIntervalSeconds),
@@ -93,7 +151,7 @@ final class GeminiRequestGate {
         }
     }
 
-    /// 5xx の再試行も新しい HTTP 呼び出しなので、同じ 65 秒ゲートを通す。
+    /// 5xx の再試行も新しい HTTP 呼び出しなので、同じ5秒ゲートを通す。
     func enqueueRetry(_ operation: @escaping () -> Void) {
         queue.async {
             guard self.logicalRequestRunning else { return }
@@ -101,7 +159,8 @@ final class GeminiRequestGate {
         }
     }
 
-    func finish(retryAfter: TimeInterval? = nil) {
+    func finish(retryAfter: TimeInterval? = nil, blockedModel: String? = nil,
+                blockedResponse: [String: Any]? = nil) {
         queue.async {
             if let retryAfter {
                 let cooldown = max(retryAfter, Self.minimumIntervalSeconds)
@@ -110,9 +169,19 @@ final class GeminiRequestGate {
                     self.cooldownUntil = candidate
                 }
             }
+            var rejected: [PendingRequest] = []
+            if let blockedModel, let blockedResponse {
+                rejected = self.pending.filter { $0.model == blockedModel }
+                self.pending.removeAll { $0.model == blockedModel }
+                for request in rejected {
+                    let queueWaitMs = Int(Date().timeIntervalSince(request.queuedAt) * 1000)
+                    request.reject(queueWaitMs, blockedResponse)
+                }
+            }
             self.logicalRequestRunning = false
             DebugLogStore.record("gemini-request-finished", details: [
                 "pendingCount": self.pending.count,
+                "rejectedDailyQuotaCount": rejected.count,
                 "cooldownSeconds": max(0, Int(self.cooldownUntil.timeIntervalSinceNow.rounded(.up))),
             ])
             self.startNextLogicalRequestIfPossible()
@@ -169,6 +238,19 @@ struct GeminiClient {
             return
         }
 
+        if let resetAt = GeminiDailyQuotaStore.blockedUntil(for: model) {
+            var response = GeminiDailyQuotaStore.response(model: model, resetAt: resetAt)
+            response["apiMode"] = apiMode
+            response["sourceMode"] = sourceMode
+            DebugLogStore.record("gemini-daily-quota-blocked", details: [
+                "model": model,
+                "retryAfter": response["retryAfter"] ?? 0,
+                "quotaResetAt": response["quotaResetAt"] ?? "",
+            ])
+            completion(response)
+            return
+        }
+
         let requestInfo: (url: URL, body: [String: Any], usesInteractions: Bool)
         if apiMode == "generateContent" {
             requestInfo = (
@@ -202,18 +284,29 @@ struct GeminiClient {
         config.timeoutIntervalForRequest = Self.requestTimeout
         config.timeoutIntervalForResource = Self.requestTimeout
         let session = URLSession(configuration: config)
-        GeminiRequestGate.shared.enqueue { queueWaitMs in
+        GeminiRequestGate.shared.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
+            var result = blockedResponse
+            result["apiMode"] = apiMode
+            result["sourceMode"] = sourceMode
+            result["queueWaitMs"] = queueWaitMs
+            completion(result)
+        }) { queueWaitMs in
             let startedAt = Date()
-            self.send(session: session, request: request, attempt: 0) { result in
+            self.send(session: session, request: request, model: model, attempt: 0) { result in
                 var result = result
                 result["apiMode"] = apiMode
                 result["sourceMode"] = sourceMode
                 result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
                 result["queueWaitMs"] = queueWaitMs
-                let retryAfter = result["errorKind"] as? String == "rate-limit"
+                let errorKind = result["errorKind"] as? String ?? ""
+                let retryAfter = errorKind == "rate-limit"
                     ? TimeInterval(result["retryAfter"] as? Int ?? Int(GeminiRequestGate.minimumIntervalSeconds))
                     : nil
-                GeminiRequestGate.shared.finish(retryAfter: retryAfter)
+                if errorKind == "daily-quota" {
+                    GeminiRequestGate.shared.finish(blockedModel: model, blockedResponse: result)
+                } else {
+                    GeminiRequestGate.shared.finish(retryAfter: retryAfter)
+                }
                 completion(result)
             }
         }
@@ -256,7 +349,7 @@ struct GeminiClient {
         ]
     }
 
-    private func send(session: URLSession, request: URLRequest, attempt: Int,
+    private func send(session: URLSession, request: URLRequest, model: String, attempt: Int,
                       completion: @escaping ([String: Any]) -> Void) {
         let task = session.dataTask(with: request) { data, response, error in
             if let error = error {
@@ -266,7 +359,7 @@ struct GeminiClient {
                     "error": error.localizedDescription,
                 ])
                 if attempt < Self.maxRetries {
-                    Self.retry(session: session, request: request, attempt: attempt,
+                    Self.retry(session: session, request: request, model: model, attempt: attempt,
                                completion: completion, client: self)
                     return
                 }
@@ -290,18 +383,31 @@ struct GeminiClient {
             }
 
             if status == 429 {
-                var resp: [String: Any] = ["ok": false, "errorKind": "rate-limit",
-                                           "error": Self.errorMessage(from: bodyText) ?? "Gemini rate limit",
-                                           "httpStatus": status]
                 let bodyRetry = Self.retryDelaySeconds(from: bodyText)
                 let headerRetry = Self.retryAfterSeconds(from: httpResponse)
-                let retry = [bodyRetry, headerRetry].compactMap { $0 }.max()
-                    ?? Int(GeminiRequestGate.minimumIntervalSeconds)
                 let quotaDiagnostics = Self.quotaDiagnostics(from: bodyText)
-                resp["retryAfter"] = retry
+                let dailyQuota = Self.isDailyQuota(quotaDiagnostics)
+                let resetAt = dailyQuota ? GeminiDailyQuotaStore.nextPacificMidnight() : nil
+                var resp: [String: Any]
+                if let resetAt {
+                    GeminiDailyQuotaStore.block(model, until: resetAt)
+                    resp = GeminiDailyQuotaStore.response(model: model, resetAt: resetAt)
+                } else {
+                    let retry = [bodyRetry, headerRetry].compactMap { $0 }.max()
+                        ?? Int(GeminiRequestGate.minimumIntervalSeconds)
+                    resp = [
+                        "ok": false,
+                        "errorKind": "rate-limit",
+                        "error": Self.errorMessage(from: bodyText) ?? "Gemini rate limit",
+                        "retryAfter": retry,
+                    ]
+                }
+                resp["httpStatus"] = status
                 if !quotaDiagnostics.isEmpty { resp["quotaDiagnostics"] = quotaDiagnostics }
                 DebugLogStore.record("gemini-rate-limit", details: [
-                    "retryAfter": retry,
+                    "errorKind": resp["errorKind"] ?? "rate-limit",
+                    "retryAfter": resp["retryAfter"] ?? 0,
+                    "quotaResetAt": resp["quotaResetAt"] ?? "",
                     "quotaDiagnostics": quotaDiagnostics,
                 ])
                 completion(resp)
@@ -309,7 +415,7 @@ struct GeminiClient {
             }
 
             if (500...599).contains(status), attempt < Self.maxRetries {
-                Self.retry(session: session, request: request, attempt: attempt,
+                Self.retry(session: session, request: request, model: model, attempt: attempt,
                            completion: completion, client: self)
                 return
             }
@@ -332,10 +438,10 @@ struct GeminiClient {
         task.resume()
     }
 
-    private static func retry(session: URLSession, request: URLRequest, attempt: Int,
+    private static func retry(session: URLSession, request: URLRequest, model: String, attempt: Int,
                               completion: @escaping ([String: Any]) -> Void, client: GeminiClient) {
         GeminiRequestGate.shared.enqueueRetry {
-            client.send(session: session, request: request, attempt: attempt + 1, completion: completion)
+            client.send(session: session, request: request, model: model, attempt: attempt + 1, completion: completion)
         }
     }
 
@@ -486,6 +592,16 @@ struct GeminiClient {
             }
         }
         return diagnostics
+    }
+
+    private static func isDailyQuota(_ diagnostics: [[String: Any]]) -> Bool {
+        diagnostics.contains { item in
+            let quotaId = (item["quotaId"] as? String ?? "").lowercased()
+            let quotaMetric = (item["quotaMetric"] as? String ?? "").lowercased()
+            return quotaId.contains("perday") || quotaId.contains("per_day")
+                || quotaMetric.contains("perday") || quotaMetric.contains("per_day")
+                || quotaId.contains("daily") || quotaMetric.contains("daily")
+        }
     }
 }
 
