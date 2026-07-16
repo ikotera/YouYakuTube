@@ -71,6 +71,13 @@ textarea {
     align-items: center;
 }
 
+.benchmark-buttons {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    margin-top: 8px;
+}
+
 .save-bar {
     margin-top: 4px;
 }
@@ -117,6 +124,14 @@ button:hover {
 
 .log-details {
     max-height: 240px;
+}
+
+.benchmark-details {
+    max-height: 160px;
+}
+
+.benchmark-result {
+    max-height: 220px;
 }
 
 .checkbox {

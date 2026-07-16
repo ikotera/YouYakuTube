@@ -10,6 +10,21 @@
     <p id="version-note" class="version-note">読み込み中...</p>
     <p id="debug-note" class="version-note">diagnostics pending...</p>
 
+    <!-- 検証(ベンチマーク)機能は無効化（②字幕要約に集中するため）。復帰時はこのコメントと popup.js の配線を戻す。
+    <section>
+        <h2>要約方式の時間計測</h2>
+        <input type="text" id="benchmark-url" placeholder="https://www.youtube.com/watch?v=...">
+        <div class="benchmark-buttons">
+            <button id="benchmark-interactions-url">Interactions + URL</button>
+            <button id="benchmark-interactions-caption">Interactions + 字幕</button>
+            <button id="benchmark-generate-caption">generateContent + 字幕</button>
+        </div>
+        <p id="benchmark-status" class="status"></p>
+        <pre id="benchmark-timing" class="debug-details benchmark-details">未実行</pre>
+        <pre id="benchmark-result" class="debug-details benchmark-result">要約結果はここに表示されます。</pre>
+    </section>
+    -->
+
     <section>
         <h2>診断</h2>
         <pre id="debug-details" class="debug-details">読み込み中...</pre>
@@ -23,6 +38,7 @@
             <button id="clear-logs">削除</button>
         </div>
         <pre id="log-details" class="debug-details log-details">読み込み中...</pre>
+        <p id="log-path" class="muted">ログパス: 取得中...</p>
     </section>
 
     <section>

@@ -11,7 +11,7 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260715-2225"
+private let nativeBuild = "native-20260716-rate-gate-v1"
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
@@ -61,6 +61,95 @@ enum KeychainStore {
     }
 }
 
+// MARK: - Gemini リクエストゲート
+
+/// 拡張プロセス全体で Gemini への HTTP 呼び出しを直列化する。
+/// 無料枠の最小構成（1 RPM）でも連続クリックや 5xx 再試行がバーストしないよう、
+/// 初回送信と再試行のすべてに同じ送信間隔を適用する。
+final class GeminiRequestGate {
+    static let shared = GeminiRequestGate()
+    static let minimumIntervalSeconds: TimeInterval = 65
+
+    private struct PendingRequest {
+        let queuedAt: Date
+        let operation: (Int) -> Void
+    }
+
+    private let queue = DispatchQueue(label: "com.youyakutube.gemini-request-gate")
+    private var pending: [PendingRequest] = []
+    private var logicalRequestRunning = false
+    private var lastHTTPStartedAt: Date?
+    private var cooldownUntil = Date.distantPast
+
+    func enqueue(_ operation: @escaping (Int) -> Void) {
+        let queuedAt = Date()
+        queue.async {
+            self.pending.append(PendingRequest(queuedAt: queuedAt, operation: operation))
+            DebugLogStore.record("gemini-request-enqueued", details: [
+                "queueDepth": self.pending.count,
+                "minimumIntervalSeconds": Int(Self.minimumIntervalSeconds),
+            ])
+            self.startNextLogicalRequestIfPossible()
+        }
+    }
+
+    /// 5xx の再試行も新しい HTTP 呼び出しなので、同じ 65 秒ゲートを通す。
+    func enqueueRetry(_ operation: @escaping () -> Void) {
+        queue.async {
+            guard self.logicalRequestRunning else { return }
+            self.scheduleHTTPStart(kind: "retry", operation: operation)
+        }
+    }
+
+    func finish(retryAfter: TimeInterval? = nil) {
+        queue.async {
+            if let retryAfter {
+                let cooldown = max(retryAfter, Self.minimumIntervalSeconds)
+                let candidate = Date().addingTimeInterval(cooldown)
+                if candidate > self.cooldownUntil {
+                    self.cooldownUntil = candidate
+                }
+            }
+            self.logicalRequestRunning = false
+            DebugLogStore.record("gemini-request-finished", details: [
+                "pendingCount": self.pending.count,
+                "cooldownSeconds": max(0, Int(self.cooldownUntil.timeIntervalSinceNow.rounded(.up))),
+            ])
+            self.startNextLogicalRequestIfPossible()
+        }
+    }
+
+    private func startNextLogicalRequestIfPossible() {
+        guard !logicalRequestRunning, !pending.isEmpty else { return }
+        logicalRequestRunning = true
+        let next = pending.removeFirst()
+        scheduleHTTPStart(kind: "initial") {
+            let queueWaitMs = Int(Date().timeIntervalSince(next.queuedAt) * 1000)
+            next.operation(queueWaitMs)
+        }
+    }
+
+    private func scheduleHTTPStart(kind: String, operation: @escaping () -> Void) {
+        let now = Date()
+        var earliest = cooldownUntil
+        if let lastHTTPStartedAt {
+            let intervalBoundary = lastHTTPStartedAt.addingTimeInterval(Self.minimumIntervalSeconds)
+            if intervalBoundary > earliest { earliest = intervalBoundary }
+        }
+        let delay = max(0, earliest.timeIntervalSince(now))
+        DebugLogStore.record("gemini-http-scheduled", details: [
+            "kind": kind,
+            "delayMs": Int(delay * 1000),
+            "minimumIntervalSeconds": Int(Self.minimumIntervalSeconds),
+        ])
+        queue.asyncAfter(deadline: .now() + delay) {
+            self.lastHTTPStartedAt = Date()
+            DebugLogStore.record("gemini-http-dispatched", details: ["kind": kind])
+            operation()
+        }
+    }
+}
+
 // MARK: - Gemini クライアント
 
 struct GeminiClient {
@@ -70,33 +159,42 @@ struct GeminiClient {
     private static let maxRetries = 2
     private static let requestTimeout: TimeInterval = 180
 
-    /// 字幕テキストだけを Gemini に渡す。YouTube URL 動画入力は遅いため現在は使わない。
+    /// 通常要約と診断計測の両方から使う。sourceMode と apiMode で入力形式を切り替える。
     func summarize(url: String, model: String, prompt: String, transcript: String?,
+                   apiMode: String = "interactions", sourceMode: String = "youtube-caption",
                    completion: @escaping ([String: Any]) -> Void) {
         let trimmedTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmedTranscript.isEmpty else {
+        if sourceMode == "youtube-caption" && trimmedTranscript.isEmpty {
             completion(["ok": false, "errorKind": "caption-unavailable", "error": "caption transcript is required"])
             return
         }
-        let input: [[String: String]] = [[
-            "type": "text",
-            "text": "\(prompt)\n\n字幕テキスト:\n\(trimmedTranscript)"
-        ]]
 
-        let body: [String: Any] = [
-            "model": model,
-            "input": input,
-        ]
+        let requestInfo: (url: URL, body: [String: Any], usesInteractions: Bool)
+        if apiMode == "generateContent" {
+            requestInfo = (
+                Self.generateContentEndpoint(model: model),
+                Self.generateContentBody(prompt: prompt, transcript: trimmedTranscript),
+                false
+            )
+        } else {
+            requestInfo = (
+                Self.interactionsEndpoint,
+                Self.interactionsBody(url: url, model: model, prompt: prompt, transcript: trimmedTranscript, sourceMode: sourceMode),
+                true
+            )
+        }
 
-        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: requestInfo.body) else {
             completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
             return
         }
 
-        var request = URLRequest(url: Self.interactionsEndpoint)
+        var request = URLRequest(url: requestInfo.url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
+        if requestInfo.usesInteractions {
+            request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
+        }
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = httpBody
 
@@ -104,14 +202,69 @@ struct GeminiClient {
         config.timeoutIntervalForRequest = Self.requestTimeout
         config.timeoutIntervalForResource = Self.requestTimeout
         let session = URLSession(configuration: config)
+        GeminiRequestGate.shared.enqueue { queueWaitMs in
+            let startedAt = Date()
+            self.send(session: session, request: request, attempt: 0) { result in
+                var result = result
+                result["apiMode"] = apiMode
+                result["sourceMode"] = sourceMode
+                result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
+                result["queueWaitMs"] = queueWaitMs
+                let retryAfter = result["errorKind"] as? String == "rate-limit"
+                    ? TimeInterval(result["retryAfter"] as? Int ?? Int(GeminiRequestGate.minimumIntervalSeconds))
+                    : nil
+                GeminiRequestGate.shared.finish(retryAfter: retryAfter)
+                completion(result)
+            }
+        }
+    }
 
-        send(session: session, request: request, attempt: 0, completion: completion)
+    private static func interactionsBody(url: String, model: String, prompt: String,
+                                         transcript: String, sourceMode: String) -> [String: Any] {
+        let input: [[String: String]]
+        if sourceMode == "youtube-url" {
+            input = [
+                ["type": "video", "uri": url],
+                ["type": "text", "text": prompt],
+            ]
+        } else {
+            input = [[
+                "type": "text",
+                "text": "\(prompt)\n\n字幕テキスト:\n\(transcript)"
+            ]]
+        }
+        return [
+            "model": model,
+            "input": input,
+        ]
+    }
+
+    private static func generateContentEndpoint(model: String) -> URL {
+        let normalized = model.hasPrefix("models/") ? String(model.dropFirst("models/".count)) : model
+        let escapedModel = normalized.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? normalized
+        return URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(escapedModel):generateContent")!
+    }
+
+    private static func generateContentBody(prompt: String, transcript: String) -> [String: Any] {
+        [
+            "contents": [[
+                "role": "user",
+                "parts": [[
+                    "text": "\(prompt)\n\n字幕テキスト:\n\(transcript)"
+                ]]
+            ]]
+        ]
     }
 
     private func send(session: URLSession, request: URLRequest, attempt: Int,
                       completion: @escaping ([String: Any]) -> Void) {
         let task = session.dataTask(with: request) { data, response, error in
             if let error = error {
+                DebugLogStore.record("gemini-network-error", details: [
+                    "attempt": attempt,
+                    "willRetry": attempt < Self.maxRetries,
+                    "error": error.localizedDescription,
+                ])
                 if attempt < Self.maxRetries {
                     Self.retry(session: session, request: request, attempt: attempt,
                                completion: completion, client: self)
@@ -121,8 +274,10 @@ struct GeminiClient {
                 return
             }
 
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let httpResponse = response as? HTTPURLResponse
+            let status = httpResponse?.statusCode ?? 0
             let bodyText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            DebugLogStore.record("gemini-http", details: ["status": status, "attempt": attempt])
 
             if status == 200, let data = data {
                 if let text = Self.extractText(from: data) {
@@ -136,8 +291,19 @@ struct GeminiClient {
 
             if status == 429 {
                 var resp: [String: Any] = ["ok": false, "errorKind": "rate-limit",
-                                           "error": Self.errorMessage(from: bodyText) ?? "Gemini rate limit"]
-                if let retry = Self.retryDelaySeconds(from: bodyText) { resp["retryAfter"] = retry }
+                                           "error": Self.errorMessage(from: bodyText) ?? "Gemini rate limit",
+                                           "httpStatus": status]
+                let bodyRetry = Self.retryDelaySeconds(from: bodyText)
+                let headerRetry = Self.retryAfterSeconds(from: httpResponse)
+                let retry = [bodyRetry, headerRetry].compactMap { $0 }.max()
+                    ?? Int(GeminiRequestGate.minimumIntervalSeconds)
+                let quotaDiagnostics = Self.quotaDiagnostics(from: bodyText)
+                resp["retryAfter"] = retry
+                if !quotaDiagnostics.isEmpty { resp["quotaDiagnostics"] = quotaDiagnostics }
+                DebugLogStore.record("gemini-rate-limit", details: [
+                    "retryAfter": retry,
+                    "quotaDiagnostics": quotaDiagnostics,
+                ])
                 completion(resp)
                 return
             }
@@ -168,8 +334,7 @@ struct GeminiClient {
 
     private static func retry(session: URLSession, request: URLRequest, attempt: Int,
                               completion: @escaping ([String: Any]) -> Void, client: GeminiClient) {
-        let delay = pow(2.0, Double(attempt))
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+        GeminiRequestGate.shared.enqueueRetry {
             client.send(session: session, request: request, attempt: attempt + 1, completion: completion)
         }
     }
@@ -267,10 +432,60 @@ struct GeminiClient {
     }
 
     private static func retryDelaySeconds(from body: String) -> Int? {
-        guard let range = body.range(of: "\"retryDelay\"") else { return nil }
-        let tail = body[range.upperBound...]
-        let digits = tail.drop { !$0.isNumber }.prefix { $0.isNumber }
-        return Int(digits)
+        guard let data = body.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = root["error"] as? [String: Any],
+              let details = error["details"] as? [[String: Any]] else { return nil }
+        for detail in details {
+            guard let retryDelay = detail["retryDelay"] as? String else { continue }
+            let numeric = retryDelay.prefix { $0.isNumber || $0 == "." }
+            if let seconds = Double(numeric) { return Int(ceil(seconds)) }
+        }
+        return nil
+    }
+
+    private static func retryAfterSeconds(from response: HTTPURLResponse?) -> Int? {
+        let headerValue = response?.allHeaderFields.first(where: { key, _ in
+            String(describing: key).caseInsensitiveCompare("Retry-After") == .orderedSame
+        })?.value
+        guard let value = headerValue.map({ String(describing: $0) })?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if let seconds = Double(value) { return max(0, Int(ceil(seconds))) }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss z"
+        guard let date = formatter.date(from: value) else { return nil }
+        return max(0, Int(ceil(date.timeIntervalSinceNow)))
+    }
+
+    /// Google RPC の QuotaFailure から、API キーやプロジェクト ID を含まない項目だけを抽出する。
+    private static func quotaDiagnostics(from body: String) -> [[String: Any]] {
+        guard let data = body.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = root["error"] as? [String: Any],
+              let details = error["details"] as? [[String: Any]] else { return [] }
+
+        var diagnostics: [[String: Any]] = []
+        for detail in details {
+            guard let violations = detail["violations"] as? [[String: Any]] else { continue }
+            for violation in violations {
+                var safe: [String: Any] = [:]
+                if let metric = violation["quotaMetric"] as? String { safe["quotaMetric"] = metric }
+                if let quotaId = violation["quotaId"] as? String { safe["quotaId"] = quotaId }
+                if let quotaValue = violation["quotaValue"] { safe["quotaValue"] = quotaValue }
+                if let dimensions = violation["quotaDimensions"] as? [String: Any] {
+                    var safeDimensions: [String: Any] = [:]
+                    for key in ["model", "location"] {
+                        if let value = dimensions[key] { safeDimensions[key] = value }
+                    }
+                    if !safeDimensions.isEmpty { safe["dimensions"] = safeDimensions }
+                }
+                if !safe.isEmpty { diagnostics.append(safe) }
+            }
+        }
+        return diagnostics
     }
 }
 
@@ -278,6 +493,28 @@ struct GeminiClient {
 
 enum DebugLogStore {
     private static var currentGeneration = 0
+    private static let maxBytes = 5 * 1024 * 1024
+    private static let keepBytes = 3 * 1024 * 1024
+
+    private static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS OOOO"
+        return formatter
+    }()
+
+    /// native 側のイベントを source:"native" として記録する。API キーは含めない。
+    @discardableResult
+    static func record(_ event: String, details: [String: Any] = [:]) -> [String: Any] {
+        var entry: [String: Any] = [
+            "ts": timestampFormatter.string(from: Date()),
+            "source": "native",
+            "build": nativeBuild,
+            "event": event,
+        ]
+        if !details.isEmpty { entry["details"] = details }
+        return append(entry)
+    }
 
     static var logURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -317,15 +554,27 @@ enum DebugLogStore {
             }
 
             let handle = try FileHandle(forWritingTo: logURL)
-            defer {
-                handle.closeFile()
-            }
             handle.seekToEndOfFile()
             handle.write(data)
-            return ["ok": true, "count": entries.count, "logPath": logURL.path]
+            handle.closeFile()
         } catch {
             return ["ok": false, "errorKind": "log", "error": error.localizedDescription, "logPath": logURL.path]
         }
+        rotateIfNeeded()
+        return ["ok": true, "count": entries.count, "logPath": logURL.path]
+    }
+
+    /// ログが maxBytes を超えたら末尾 keepBytes 相当だけ残して切り詰める（行頭境界を維持）。
+    private static func rotateIfNeeded() {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: logURL.path),
+              let size = (attrs[.size] as? NSNumber)?.intValue, size > maxBytes,
+              let data = try? Data(contentsOf: logURL) else { return }
+        let startIndex = max(0, data.count - keepBytes)
+        var slice = data.subdata(in: startIndex..<data.count)
+        if let newline = slice.firstIndex(of: 0x0A), newline + 1 < slice.count {
+            slice = slice.subdata(in: (newline + 1)..<slice.count)
+        }
+        try? slice.write(to: logURL, options: .atomic)
     }
 
     static func clear(generation: Int? = nil) -> [String: Any] {
@@ -373,11 +622,14 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 respond(context, with: ["ok": false, "error": "empty key"])
             } else {
                 let ok = KeychainStore.saveApiKey(key)
+                DebugLogStore.record("set-api-key", details: ["ok": ok])
                 respond(context, with: ["ok": ok])
             }
 
         case "deleteApiKey":
-            respond(context, with: ["ok": KeychainStore.deleteApiKey()])
+            let deleted = KeychainStore.deleteApiKey()
+            DebugLogStore.record("delete-api-key", details: ["ok": deleted])
+            respond(context, with: ["ok": deleted])
 
         case "getStatus":
             respond(context, with: [
@@ -423,7 +675,29 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
         let client = GeminiClient(apiKey: apiKey)
         let transcript = message["transcript"] as? String
-        client.summarize(url: url, model: model, prompt: prompt, transcript: transcript) { [weak self] result in
+        let apiMode = message["apiMode"] as? String ?? "interactions"
+        let sourceMode = message["sourceMode"] as? String ?? "youtube-caption"
+        let hasTranscript = !(transcript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        DebugLogStore.record("summarize-native-start", details: [
+            "url": url,
+            "model": model,
+            "hasTranscript": hasTranscript,
+            "apiMode": apiMode,
+            "sourceMode": sourceMode,
+        ])
+        client.summarize(url: url, model: model, prompt: prompt, transcript: transcript,
+                         apiMode: apiMode, sourceMode: sourceMode) { [weak self] result in
+            DebugLogStore.record("summarize-native-done", details: [
+                "ok": result["ok"] ?? false,
+                "errorKind": result["errorKind"] ?? "",
+                "httpStatus": result["httpStatus"] ?? "",
+                "apiMode": result["apiMode"] ?? apiMode,
+                "sourceMode": result["sourceMode"] ?? sourceMode,
+                "apiDurationMs": result["apiDurationMs"] ?? "",
+                "queueWaitMs": result["queueWaitMs"] ?? "",
+                "retryAfter": result["retryAfter"] ?? "",
+                "quotaDiagnostics": result["quotaDiagnostics"] ?? [],
+            ])
             self?.respond(context, with: result)
         }
     }

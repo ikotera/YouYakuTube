@@ -3,7 +3,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260715-2225";
+const DEV_BUILD = "popup-20260716-0158";
 
 const DEFAULTS = {
     geminiModel: "gemini-3.5-flash",
@@ -15,6 +15,7 @@ const DEFAULTS = {
 };
 
 const $ = (id) => document.getElementById(id);
+let benchmarkTabId = null;
 
 function setStatus(el, text, kind) {
     el.textContent = text;
@@ -35,6 +36,10 @@ async function refreshKeyStatus() {
         setStatus($("key-status"), "設定済み", "ok");
     } else {
         setStatus($("key-status"), "未設定", "warn");
+    }
+    const pathEl = $("log-path");
+    if (pathEl && res && res.logPath) {
+        pathEl.textContent = `ログパス: ${res.logPath}${res.logFileExists ? "" : "（未生成）"}`;
     }
 }
 
@@ -93,9 +98,134 @@ async function refreshDebugStatus() {
     }
 }
 
+function extractVideoId(href) {
+    if (!href) return null;
+    let url;
+    try {
+        url = new URL(href);
+    } catch (_) {
+        return null;
+    }
+    const v = url.searchParams.get("v");
+    if (v && /^[\w-]{11}$/.test(v)) return v;
+    const pathMatch = url.pathname.match(/\/(?:shorts|embed)\/([\w-]{11})/);
+    if (pathMatch) return pathMatch[1];
+    if (url.hostname === "youtu.be") {
+        const id = url.pathname.slice(1, 12);
+        if (/^[\w-]{11}$/.test(id)) return id;
+    }
+    return null;
+}
+
+function canonicalWatchUrl(videoId) {
+    return `https://www.youtube.com/watch?v=${videoId}`;
+}
+
+async function loadActiveBenchmarkUrl() {
+    try {
+        if (!browser.tabs || !browser.tabs.query) return;
+        const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+        const tab = tabs && tabs[0];
+        benchmarkTabId = tab && typeof tab.id === "number" ? tab.id : null;
+        if (tab && tab.url && extractVideoId(tab.url)) {
+            $("benchmark-url").value = canonicalWatchUrl(extractVideoId(tab.url));
+        }
+    } catch (_) {
+        // The user can paste a URL manually if tab access is unavailable.
+    }
+}
+
+function formatDuration(ms) {
+    if (typeof ms !== "number") return "-";
+    return `${(ms / 1000).toFixed(2)}s`;
+}
+
+function formatBenchmarkTiming(result) {
+    if (!result) return "未実行";
+    const lines = [
+        `${result.label || result.mode || "benchmark"}`,
+        `開始: ${result.startedAt || "-"}`,
+        `完了: ${result.completedAt || "-"}`,
+        `合計: ${formatDuration(result.durationMs)}`,
+        `結果: ${result.ok ? "ok" : "failed"}${result.errorKind ? ` (${result.errorKind})` : ""}`,
+    ];
+    if (Array.isArray(result.tasks)) {
+        for (const task of result.tasks) {
+            lines.push("");
+            lines.push(`[${task.name}]`);
+            lines.push(`開始: ${task.startedAt || "-"}`);
+            lines.push(`完了: ${task.completedAt || "-"}`);
+            lines.push(`所要: ${formatDuration(task.durationMs)}`);
+            if (task.apiDurationMs != null) lines.push(`API所要: ${formatDuration(task.apiDurationMs)}`);
+            if (task.lineCount) lines.push(`字幕行数: ${task.lineCount}`);
+            if (task.languageCode) lines.push(`字幕言語: ${task.languageCode}`);
+            if (task.httpStatus) lines.push(`HTTP: ${task.httpStatus}`);
+            if (task.errorKind) lines.push(`エラー: ${task.errorKind}`);
+            if (task.reason) lines.push(`理由: ${task.reason}`);
+        }
+    }
+    return lines.join("\n");
+}
+
+async function pollBenchmarkJob(jobId) {
+    for (let i = 0; i < 160; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const res = await browser.runtime.sendMessage({ type: "getDiagnosticBenchmarkJob", jobId });
+        if (res && res.errorKind === "pending") {
+            $("benchmark-status").textContent = `実行中... ${i + 1}`;
+            continue;
+        }
+        return res;
+    }
+    return { ok: false, errorKind: "network", error: "benchmark job timed out" };
+}
+
+async function startBenchmark(mode) {
+    const rawUrl = $("benchmark-url").value.trim();
+    const videoId = extractVideoId(rawUrl);
+    if (!videoId) {
+        setStatus($("benchmark-status"), "YouTube 動画 URL を入力してください", "warn");
+        return;
+    }
+    const url = canonicalWatchUrl(videoId);
+    $("benchmark-url").value = url;
+    $("benchmark-timing").textContent = "開始中...";
+    $("benchmark-result").textContent = "生成中...";
+    setStatus($("benchmark-status"), "実行中", "ok");
+
+    let response;
+    try {
+        response = await browser.runtime.sendMessage({
+            type: "startDiagnosticBenchmark",
+            mode,
+            videoId,
+            url,
+            tabId: benchmarkTabId,
+        });
+        if (response && response.errorKind === "pending" && response.jobId) {
+            response = await pollBenchmarkJob(response.jobId);
+        }
+    } catch (err) {
+        response = { ok: false, errorKind: "unknown", error: String(err) };
+    }
+
+    $("benchmark-timing").textContent = formatBenchmarkTiming(response);
+    $("benchmark-result").textContent = response && response.text
+        ? response.text
+        : (response && response.error ? response.error : JSON.stringify(response, null, 2));
+    setStatus($("benchmark-status"), response && response.ok ? "完了" : "失敗", response && response.ok ? "ok" : "warn");
+    refreshLogs();
+    refreshDebugStatus();
+}
+
 async function init() {
     showVersion();
     await Promise.all([refreshKeyStatus(), loadSettings(), refreshDebugStatus(), refreshLogs()]);
+
+    // 検証(ベンチマーク)機能は無効化（②字幕要約に集中するため）。UI もコメントアウト済み。
+    // $("benchmark-interactions-url").addEventListener("click", () => startBenchmark("interactions-url"));
+    // $("benchmark-interactions-caption").addEventListener("click", () => startBenchmark("interactions-caption"));
+    // $("benchmark-generate-caption").addEventListener("click", () => startBenchmark("generate-caption"));
 
     $("refresh-logs").addEventListener("click", refreshLogs);
 
