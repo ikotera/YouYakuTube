@@ -1,18 +1,9 @@
-//
-//  SceneDelegate.swift
-//  iOS (App)
-//
-//  Created by ikotera on 7/15/26.
-//
+// Storyboard が生成する iOS ウインドウの参照を保持する。
 
 import UIKit
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
-
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        guard let _ = (scene as? UIWindowScene) else { return }
-    }
 
 }

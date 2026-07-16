@@ -2,62 +2,99 @@
     color-scheme: light dark;
 }
 
-html {
-    width: 320px;
-    height: 560px;
-    max-height: 560px;
+/* ヘッダーを固定し、設定項目だけを内部スクロールさせる。 */
+html,
+body {
+    width: 360px;
+    height: 600px;
+    max-height: 600px;
+    margin: 0;
     overflow: hidden;
 }
 
 body {
-    width: 320px;
-    height: 560px;
-    max-height: 560px;
-    margin: 0;
-    padding: 14px;
     box-sizing: border-box;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
     font-family: system-ui, -apple-system, sans-serif;
     font-size: 13px;
     line-height: 1.5;
 }
 
+.popup-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    box-sizing: border-box;
+    min-height: 76px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    background: Canvas;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.title-block {
+    min-width: 0;
+}
+
+.header-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+main {
+    box-sizing: border-box;
+    height: calc(600px - 76px);
+    padding: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
 h1 {
-    font-size: 15px;
-    margin: 0 0 4px;
+    font-size: 17px;
+    line-height: 1.2;
+    margin: 0 0 3px;
 }
 
 .version-note {
-    margin: 0 0 12px;
+    margin: 0;
     font-size: 11px;
-    opacity: 0.65;
+    opacity: 0.68;
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 h2 {
-    font-size: 13px;
-    margin: 0 0 6px;
+    font-size: 14px;
+    margin: 0 0 8px;
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
 section {
-    margin-bottom: 16px;
-    padding-bottom: 14px;
+    margin-bottom: 18px;
+    padding-bottom: 16px;
     border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
+body:not(.debug-mode) .debug-only {
+    display: none !important;
+}
+
+/* 入力欄はSafariのライト／ダーク両テーマで同じ余白と境界を保つ。 */
 input[type="text"],
 input[type="password"],
 textarea {
     width: 100%;
     box-sizing: border-box;
-    padding: 7px 8px;
+    padding: 8px 9px;
     border: 1px solid rgba(128, 128, 128, 0.45);
-    border-radius: 7px;
+    border-radius: 8px;
     font: inherit;
     background: rgba(128, 128, 128, 0.06);
     color: inherit;
@@ -66,20 +103,10 @@ textarea {
 
 .row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
     align-items: center;
-}
-
-.benchmark-buttons {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.save-bar {
-    margin-top: 4px;
 }
 
 button {
@@ -109,8 +136,9 @@ button:hover {
 }
 
 .debug-details {
+    /* 長いログがポップアップ全体を押し広げないよう、領域内でスクロールする。 */
     box-sizing: border-box;
-    max-height: 180px;
+    max-height: 190px;
     margin: 6px 0 0;
     padding: 8px;
     overflow: auto;
@@ -123,25 +151,22 @@ button:hover {
 }
 
 .log-details {
-    max-height: 240px;
-}
-
-.benchmark-details {
-    max-height: 160px;
-}
-
-.benchmark-result {
-    max-height: 220px;
+    max-height: 260px;
 }
 
 .checkbox {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
+    align-items: flex-start;
+    gap: 7px;
+    margin-top: 8px;
+}
+
+.checkbox input {
+    margin-top: 3px;
 }
 
 .status {
+    min-height: 1em;
     font-size: 11px;
     font-weight: 600;
 }

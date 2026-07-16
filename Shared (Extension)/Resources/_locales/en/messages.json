@@ -4,7 +4,7 @@
         "description": "The display name for the extension."
     },
     "extension_description": {
-        "message": "Adds a one-click AI summary button to YouTube thumbnails using the Gemini API.",
+        "message": "Summarizes YouTube videos from their transcript with Gemini.",
         "description": "Description of what the extension does."
     }
 }

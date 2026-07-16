@@ -1,9 +1,4 @@
-//
-//  AppDelegate.swift
-//  iOS (App)
-//
-//  Created by ikotera on 7/15/26.
-//
+// iOS コンテナアプリの起動とScene構成を担当する。
 
 import UIKit
 
@@ -13,7 +8,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // 追加の起動処理は不要。Storyboard に画面生成を任せる。
         return true
     }
 

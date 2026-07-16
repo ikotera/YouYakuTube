@@ -11,7 +11,7 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260716-gemini-31-lite-v2"
+private let nativeBuild = "native-20260716-stable-v3"
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
@@ -224,24 +224,21 @@ final class GeminiRequestGate {
 struct GeminiClient {
     let apiKey: String
 
-    private static let interactionsEndpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions")!
     private static let maxRetries = 2
     private static let requestTimeout: TimeInterval = 180
 
-    /// 通常要約と診断計測の両方から使う。sourceMode と apiMode で入力形式を切り替える。
-    func summarize(url: String, model: String, prompt: String, transcript: String?,
-                   apiMode: String = "interactions", sourceMode: String = "youtube-caption",
+    /// DOM から取得済みの字幕だけを Gemini へ送る。
+    /// YouTube URL をモデルに解析させる経路は成功率とレート効率が低いため持たない。
+    func summarize(model: String, prompt: String, transcript: String,
                    completion: @escaping ([String: Any]) -> Void) {
-        let trimmedTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if sourceMode == "youtube-caption" && trimmedTranscript.isEmpty {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedTranscript.isEmpty {
             completion(["ok": false, "errorKind": "caption-unavailable", "error": "caption transcript is required"])
             return
         }
 
         if let resetAt = GeminiDailyQuotaStore.blockedUntil(for: model) {
-            var response = GeminiDailyQuotaStore.response(model: model, resetAt: resetAt)
-            response["apiMode"] = apiMode
-            response["sourceMode"] = sourceMode
+            let response = GeminiDailyQuotaStore.response(model: model, resetAt: resetAt)
             DebugLogStore.record("gemini-daily-quota-blocked", details: [
                 "model": model,
                 "retryAfter": response["retryAfter"] ?? 0,
@@ -251,32 +248,15 @@ struct GeminiClient {
             return
         }
 
-        let requestInfo: (url: URL, body: [String: Any], usesInteractions: Bool)
-        if apiMode == "generateContent" {
-            requestInfo = (
-                Self.generateContentEndpoint(model: model),
-                Self.generateContentBody(prompt: prompt, transcript: trimmedTranscript),
-                false
-            )
-        } else {
-            requestInfo = (
-                Self.interactionsEndpoint,
-                Self.interactionsBody(url: url, model: model, prompt: prompt, transcript: trimmedTranscript, sourceMode: sourceMode),
-                true
-            )
-        }
-
-        guard let httpBody = try? JSONSerialization.data(withJSONObject: requestInfo.body) else {
+        let body = Self.generateContentBody(prompt: prompt, transcript: trimmedTranscript)
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
             completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
             return
         }
 
-        var request = URLRequest(url: requestInfo.url)
+        var request = URLRequest(url: Self.generateContentEndpoint(model: model))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if requestInfo.usesInteractions {
-            request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
-        }
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = httpBody
 
@@ -286,16 +266,12 @@ struct GeminiClient {
         let session = URLSession(configuration: config)
         GeminiRequestGate.shared.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
             var result = blockedResponse
-            result["apiMode"] = apiMode
-            result["sourceMode"] = sourceMode
             result["queueWaitMs"] = queueWaitMs
             completion(result)
         }) { queueWaitMs in
             let startedAt = Date()
             self.send(session: session, request: request, model: model, attempt: 0) { result in
                 var result = result
-                result["apiMode"] = apiMode
-                result["sourceMode"] = sourceMode
                 result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
                 result["queueWaitMs"] = queueWaitMs
                 let errorKind = result["errorKind"] as? String ?? ""
@@ -310,26 +286,6 @@ struct GeminiClient {
                 completion(result)
             }
         }
-    }
-
-    private static func interactionsBody(url: String, model: String, prompt: String,
-                                         transcript: String, sourceMode: String) -> [String: Any] {
-        let input: [[String: String]]
-        if sourceMode == "youtube-url" {
-            input = [
-                ["type": "video", "uri": url],
-                ["type": "text", "text": prompt],
-            ]
-        } else {
-            input = [[
-                "type": "text",
-                "text": "\(prompt)\n\n字幕テキスト:\n\(transcript)"
-            ]]
-        }
-        return [
-            "model": model,
-            "input": input,
-        ]
     }
 
     private static func generateContentEndpoint(model: String) -> URL {
@@ -421,18 +377,7 @@ struct GeminiClient {
             }
 
             let message = Self.errorMessage(from: bodyText) ?? "HTTP \(status)"
-            if status == 400 || status == 403 {
-                let lowered = bodyText.lowercased()
-                if lowered.contains("private") || lowered.contains("not accessible")
-                    || lowered.contains("unsupported") || lowered.contains("permission")
-                    || lowered.contains("unlisted") {
-                    completion(["ok": false, "errorKind": "unavailable-video",
-                                "error": message, "httpStatus": status, "raw": Self.redacted(bodyText)])
-                    return
-                }
-            }
-
-            completion(["ok": false, "errorKind": "unknown", "error": message,
+            completion(["ok": false, "errorKind": "api-error", "error": message,
                         "httpStatus": status, "raw": Self.redacted(bodyText)])
         }
         task.resume()
@@ -445,31 +390,9 @@ struct GeminiClient {
         }
     }
 
-    /// Interactions API の output_text と、旧 generateContent 形式の text の両方を読めるようにする。
+    /// generateContent の candidates[0].content.parts[].text を連結する。
     private static func extractText(from data: Data) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-
-        if let outputText = root["output_text"] as? String, !outputText.isEmpty {
-            return outputText
-        }
-
-        if let steps = root["steps"] as? [[String: Any]] {
-            let text = steps.compactMap { step -> String? in
-                guard step["type"] as? String == "model_output" else { return nil }
-                return collectText(in: step["content"] ?? step)
-            }.joined()
-            if !text.isEmpty { return text }
-        }
-
-        if let outputs = root["outputs"] {
-            let text = collectText(in: outputs)
-            if !text.isEmpty { return text }
-        }
-
-        if let output = root["output"] {
-            let text = collectText(in: output)
-            if !text.isEmpty { return text }
-        }
 
         guard let candidates = root["candidates"] as? [[String: Any]],
               let first = candidates.first,
@@ -481,40 +404,19 @@ struct GeminiClient {
         return text.isEmpty ? nil : text
     }
 
-    private static func collectText(in value: Any?) -> String {
-        guard let value else { return "" }
-        if let text = value as? String { return text }
-        if let array = value as? [Any] {
-            return array.map { collectText(in: $0) }.joined()
-        }
-        if let dict = value as? [String: Any] {
-            if let type = dict["type"] as? String,
-               type != "text" && dict["text"] != nil {
-                return ""
-            }
-            if let text = dict["text"] as? String { return text }
-            return dict.values.map { collectText(in: $0) }.joined()
-        }
-        return ""
-    }
-
     private static func diagnosticMessage(from data: Data) -> String {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return "Gemini response did not contain output text"
         }
 
         var parts: [String] = []
-        if let status = root["status"] as? String { parts.append("status=\(status)") }
-        if let finishReason = root["finishReason"] as? String { parts.append("finish=\(finishReason)") }
-        if let steps = root["steps"] as? [[String: Any]] {
-            let stepTypes = steps.compactMap { $0["type"] as? String }
-            if !stepTypes.isEmpty { parts.append("steps=\(stepTypes.joined(separator: ","))") }
-            let stopReasons = steps.compactMap { $0["finish_reason"] as? String }
-            if !stopReasons.isEmpty { parts.append("step_finish=\(stopReasons.joined(separator: ","))") }
+        if let candidates = root["candidates"] as? [[String: Any]],
+           let finishReason = candidates.first?["finishReason"] as? String {
+            parts.append("finish=\(finishReason)")
         }
-        if let outputs = root["outputs"] as? [[String: Any]] {
-            let outputTypes = outputs.compactMap { $0["type"] as? String }
-            if !outputTypes.isEmpty { parts.append("outputs=\(outputTypes.joined(separator: ","))") }
+        if let promptFeedback = root["promptFeedback"] as? [String: Any],
+           let blockReason = promptFeedback["blockReason"] as? String {
+            parts.append("blocked=\(blockReason)")
         }
 
         return parts.isEmpty ? "Gemini response did not contain output text" : parts.joined(separator: " / ")
@@ -782,33 +684,24 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             respond(context, with: ["ok": false, "errorKind": "no-api-key"])
             return
         }
-        guard let url = message["url"] as? String,
-              let model = message["model"] as? String,
-              let prompt = message["prompt"] as? String else {
+        guard let model = message["model"] as? String,
+              let prompt = message["prompt"] as? String,
+              let transcript = message["transcript"] as? String else {
             respond(context, with: ["ok": false, "errorKind": "unknown", "error": "missing params"])
             return
         }
 
         let client = GeminiClient(apiKey: apiKey)
-        let transcript = message["transcript"] as? String
-        let apiMode = message["apiMode"] as? String ?? "interactions"
-        let sourceMode = message["sourceMode"] as? String ?? "youtube-caption"
-        let hasTranscript = !(transcript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let transcriptLength = transcript.trimmingCharacters(in: .whitespacesAndNewlines).count
         DebugLogStore.record("summarize-native-start", details: [
-            "url": url,
             "model": model,
-            "hasTranscript": hasTranscript,
-            "apiMode": apiMode,
-            "sourceMode": sourceMode,
+            "transcriptLength": transcriptLength,
         ])
-        client.summarize(url: url, model: model, prompt: prompt, transcript: transcript,
-                         apiMode: apiMode, sourceMode: sourceMode) { [weak self] result in
+        client.summarize(model: model, prompt: prompt, transcript: transcript) { [weak self] result in
             DebugLogStore.record("summarize-native-done", details: [
                 "ok": result["ok"] ?? false,
                 "errorKind": result["errorKind"] ?? "",
                 "httpStatus": result["httpStatus"] ?? "",
-                "apiMode": result["apiMode"] ?? apiMode,
-                "sourceMode": result["sourceMode"] ?? sourceMode,
                 "apiDurationMs": result["apiDurationMs"] ?? "",
                 "queueWaitMs": result["queueWaitMs"] ?? "",
                 "retryAfter": result["retryAfter"] ?? "",

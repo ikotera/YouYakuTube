@@ -1,59 +1,34 @@
 // YouYakuTube content script
-// YouTube のサムネイルに要約ボタンを重ね、クリックで Gemini 要約を表示する。
-// API キーは扱わない（background 経由でネイティブへ委譲する）。
+// YouTube の watch ページで字幕パネルを操作し、取得した字幕を background へ渡す。
+// API キーと Gemini 通信はネイティブ側に閉じ込め、このページスクリプトでは扱わない。
 
 "use strict";
 
-const DEV_BUILD = "dev-20260716-dom-row-priority-v2";
-const PROCESSED_ATTR = "data-youyaku-attached";
-const BUTTON_CLASS = "youyaku-summary-button";
+const DEV_BUILD = "dev-20260716-key-points-conclusion-v8";
 const PANEL_ID = "youyaku-panel";
+const WATCH_BUTTON_ID = "youyaku-watch-button";
+const SUMMARY_BUTTON_LABEL = "YouYakuTube";
 const TRANSCRIPT_BUTTON_WAIT_MS = 2500;
 const TRANSCRIPT_CONTENT_WAIT_MS = 12000;
 const TRANSCRIPT_MIN_OBSERVE_MS = 1200;
 const TRANSCRIPT_STABLE_MS = 800;
 const isMobile = location.hostname === "m.youtube.com";
 const PAGE_DEFAULTS = {
-    autoOpenYouTubeGemini: true,
-    autoClickYouTubeGeminiSummary: true,
+    autoSummarizeOnWatchOpen: true,
     pauseOnWatchOpen: true,
+    debugMode: false,
 };
-let lastWatchFeatureKey = "";
-let lastKnownUrl = location.href;
 let userPlayIntentUntil = 0;
 let userAllowedPlaybackVideoId = "";
-let guardedVideo = null;
-let guardedVideoId = "";
-let lastGeminiOpenClickVideoId = "";
-let lastAutoSummaryClickVideoId = "";
+let playbackListenersInstalled = false;
+let scheduledPauseVideoId = "";
+const initialPauseTimers = new Set();
 let cachedPageSettings = null;
-const pendingWatchFeatureKeys = new Set();
 let transcriptAttemptGeneration = 0;
 let activeTranscriptAttempt = null;
+let automaticSummaryVideoId = "";
 
-// ---- 動画 ID 抽出（純粋関数） -------------------------------------------------
-
-function extractVideoId(href) {
-    if (!href) return null;
-    let url;
-    try {
-        url = new URL(href, location.origin);
-    } catch (_) {
-        return null;
-    }
-    // watch?v=<id>
-    const v = url.searchParams.get("v");
-    if (v && /^[\w-]{11}$/.test(v)) return v;
-    // /shorts/<id> または /embed/<id>
-    const pathMatch = url.pathname.match(/\/(?:shorts|embed)\/([\w-]{11})/);
-    if (pathMatch) return pathMatch[1];
-    // youtu.be/<id>
-    if (url.hostname === "youtu.be") {
-        const id = url.pathname.slice(1, 12);
-        if (/^[\w-]{11}$/.test(id)) return id;
-    }
-    return null;
-}
+// ---- 動画情報と設定 -----------------------------------------------------------
 
 function canonicalWatchUrl(videoId) {
     return `https://www.youtube.com/watch?v=${videoId}`;
@@ -79,9 +54,21 @@ if (browser.storage && browser.storage.onChanged) {
                     ...cachedPageSettings,
                     [key]: changes[key].newValue ?? PAGE_DEFAULTS[key],
                 };
+                if (key === "pauseOnWatchOpen") {
+                    if (cachedPageSettings.pauseOnWatchOpen) scheduleInitialPause();
+                    else clearInitialPauseTimers();
+                }
+                if (key === "autoSummarizeOnWatchOpen" &&
+                    cachedPageSettings.autoSummarizeOnWatchOpen) {
+                    scheduleAutomaticSummary();
+                }
             }
         }
     });
+}
+
+function debugModeEnabled() {
+    return !!(cachedPageSettings && cachedPageSettings.debugMode);
 }
 
 // ---- スタイル注入（新規 CSS ファイルを避け、JS から挿入） --------------------
@@ -90,43 +77,37 @@ function injectStyles() {
     if (document.getElementById("youyaku-styles")) return;
     const style = document.createElement("style");
     style.id = "youyaku-styles";
+    let budoFontUrl = "";
+    try {
+        budoFontUrl = browser.runtime.getURL("fonts/FOT-BudoStd-L.otf");
+    } catch (_) {
+        // iOS やフォント未導入環境では local()/system-ui へフォールバックする。
+    }
+    const budoFontSource = budoFontUrl
+        ? `url("${budoFontUrl}") format("opentype"), `
+        : "";
     style.textContent = `
-.${BUTTON_CLASS} {
-    position: absolute;
-    right: 6px;
-    bottom: 6px;
-    z-index: 2000;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 4px 8px;
-    border: none;
-    border-radius: 8px;
-    background: rgba(0, 0, 0, 0.78);
-    color: #fff;
-    font: 600 12px/1.2 system-ui, -apple-system, sans-serif;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity 0.15s ease;
+@font-face {
+    font-family: "YouYakuTube Budo";
+    src: ${budoFontSource}local("BudoStd-L"), local("FOT-Budo Std L"), local("FOT-ぶどう Std L");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
 }
-*:hover > .${BUTTON_CLASS}, .${BUTTON_CLASS}:focus, .${BUTTON_CLASS}.is-busy { opacity: 1; }
-.${BUTTON_CLASS}:hover { background: rgba(0, 0, 0, 0.92); }
-.${BUTTON_CLASS}.is-busy { cursor: progress; }
-.${BUTTON_CLASS}[disabled] { cursor: default; }
-
 #${PANEL_ID} {
     position: fixed;
     z-index: 2147483000;
-    width: min(380px, calc(100vw - 24px));
-    max-height: min(70vh, 560px);
-    overflow-y: auto;
+    box-sizing: border-box;
+    width: min(760px, calc(100vw - 24px));
+    height: min(840px, calc(100vh - 24px));
+    max-height: calc(100vh - 24px);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
     background-color: #fff;
     color: #111;
     border-radius: 14px;
     box-shadow: 0 8px 40px rgba(0, 0, 0, 0.32);
-    padding: 16px;
     font: 14px/1.55 system-ui, -apple-system, sans-serif;
     color-scheme: light dark;
 }
@@ -137,266 +118,96 @@ function injectStyles() {
     width: 100vw;
     max-width: 100vw;
     border-radius: 14px 14px 0 0;
-    max-height: 80vh;
+    height: min(90vh, 840px);
+    max-height: 90vh;
 }
-#${PANEL_ID} h3 { margin: 0 0 8px; font-size: 15px; }
-#${PANEL_ID} .youyaku-version { margin: -4px 0 8px; opacity: 0.5; font-size: 11px; font-variant-numeric: tabular-nums; }
-#${PANEL_ID} h4 { margin: 14px 0 4px; font-size: 13px; opacity: 0.7; }
+#${PANEL_ID} .youyaku-header {
+    position: relative;
+    flex: 0 0 auto;
+    min-height: 58px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border-bottom: 1px solid rgba(128,128,128,0.25);
+    background: inherit;
+}
+#${PANEL_ID} .youyaku-title-block {
+    flex: 1 1 auto;
+    min-width: 96px;
+    overflow: hidden;
+}
+#${PANEL_ID} h3 {
+    margin: 0;
+    font-size: 17px;
+    white-space: nowrap;
+}
+#${PANEL_ID} .youyaku-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 18px 18px;
+    font-family: "YouYakuTube Budo", system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.62;
+    font-weight: 400;
+}
+#${PANEL_ID} .youyaku-body * {
+    font-family: "YouYakuTube Budo", system-ui, -apple-system, sans-serif;
+}
+#${PANEL_ID} .youyaku-body h4 { font-size: 16px; }
+#${PANEL_ID} .youyaku-version { margin: 2px 0 0; opacity: 0.5; font-size: 11px; font-variant-numeric: tabular-nums; }
+#${PANEL_ID} h4 { margin: 16px 0 5px; opacity: 0.72; }
 #${PANEL_ID} ul { margin: 4px 0; padding-left: 20px; }
 #${PANEL_ID} li { margin: 3px 0; }
-#${PANEL_ID} .youyaku-close {
-    position: absolute; top: 8px; right: 10px;
-    border: none; background: transparent; font-size: 20px; cursor: pointer;
-    color: inherit; min-width: 44px; min-height: 44px;
-}
-#${PANEL_ID} .youyaku-actions {
-    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;
-}
-#${PANEL_ID} .youyaku-actions button {
-    flex: 1 1 auto; min-height: 40px; padding: 6px 10px;
+#${PANEL_ID} .youyaku-header button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 5px 9px;
     border: 1px solid rgba(128,128,128,0.4); border-radius: 8px;
     background: rgba(128,128,128,0.08); color: inherit; cursor: pointer; font-size: 13px;
+    white-space: nowrap;
 }
-#${PANEL_ID} .youyaku-timestamp { font-variant-numeric: tabular-nums; font-weight: 600; }
+#${PANEL_ID} .youyaku-header button[disabled] { opacity: 0.45; cursor: default; }
+#${PANEL_ID} .youyaku-close {
+    min-width: 36px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    font-size: 20px;
+}
+#${PANEL_ID} .youyaku-timestamp {
+    color: #0a84ff;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-decoration: none;
+}
+#${PANEL_ID} .youyaku-timestamp:hover { text-decoration: underline; }
 #${PANEL_ID} .youyaku-error { color: #d33; }
-#${PANEL_ID} .youyaku-muted { opacity: 0.7; font-size: 12px; }
+#${PANEL_ID} .youyaku-muted { opacity: 0.7; font-size: 13px; }
 @media (prefers-color-scheme: dark) {
     #${PANEL_ID} { background-color: #1f1f1f; color: #f5f5f5; }
-}
-@media (hover: none), (pointer: coarse) {
-    .${BUTTON_CLASS} { opacity: 1; }
 }
 `;
     (document.head || document.documentElement).appendChild(style);
 }
 
-// ---- ボタン挿入 --------------------------------------------------------------
-
-function isThumbnailAnchor(anchor) {
-    if (anchor.id === "thumbnail") return true;
-    if (anchor.closest("ytd-thumbnail, ytd-rich-grid-media, ytd-video-renderer, ytm-media-item")) {
-        return !!anchor.querySelector("img, yt-image, ytm-thumbnail-overlay-time-status-renderer");
-    }
-    const rect = anchor.getBoundingClientRect();
-    return rect.width >= 96 && rect.height >= 54 && !!anchor.querySelector("img, yt-image");
-}
-
-function insertSummaryButton(anchor) {
-    const videoId = extractVideoId(anchor.getAttribute("href"));
-    if (!videoId || !isThumbnailAnchor(anchor)) return;
-    if (anchor.getAttribute(PROCESSED_ATTR) === "1") return;
-    anchor.setAttribute(PROCESSED_ATTR, "1");
-
-    // ボタンを絶対配置するため、アンカーが基準になるようにする。
-    const cs = getComputedStyle(anchor);
-    if (cs.position === "static") {
-        anchor.style.position = "relative";
-    }
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = BUTTON_CLASS;
-    button.textContent = "YouYaku";
-    button.setAttribute("aria-label", "この動画を AI 要約");
-    button.dataset.videoId = videoId;
-
-    const activate = (event) => {
-        // 遷移・再生を抑止（キーボード操作の Enter/Space も含む）。
-        event.preventDefault();
-        event.stopPropagation();
-        requestSummary(button, videoId, anchor);
-    };
-    button.addEventListener("click", activate);
-
-    anchor.appendChild(button);
-}
-
-function scanForThumbnails(root) {
-    const scope = root && root.querySelectorAll ? root : document;
-    const anchors = Array.from(scope.querySelectorAll(
-        'a#thumbnail[href], a[href*="/watch?v="], a[href*="/shorts/"]'
-    ));
-    if (scope.matches && scope.matches('a#thumbnail[href], a[href*="/watch?v="], a[href*="/shorts/"]')) {
-        anchors.push(scope);
-    }
-    anchors.forEach(insertSummaryButton);
-}
-
 // ---- 要約リクエスト ----------------------------------------------------------
 
-function nearestVideoTitle(anchor) {
-    // 近傍の動画タイトル要素を探す（ベストエフォート）。
-    let node = anchor;
-    for (let i = 0; i < 6 && node; i++) {
-        node = node.parentElement;
-        if (!node) break;
-        const el = node.querySelector(
-            "#video-title, .yt-lockup-metadata-view-model__title, h3 a"
-        );
-        if (el && el.textContent.trim()) return el.textContent.trim();
-    }
-    return "";
+function currentVideoTitle() {
+    // YouTube はタイトル要素を複数回差し替えるため、固定ID一つに依存しない。
+    const watchTitle = document.querySelector(
+        "ytd-watch-metadata h1 yt-formatted-string, ytd-watch-metadata #title yt-formatted-string, " +
+        "#above-the-fold h1 yt-formatted-string, h1.ytd-watch-metadata"
+    );
+    if (watchTitle && watchTitle.textContent.trim()) return watchTitle.textContent.trim();
+    return document.title.replace(/\s*-\s*YouTube\s*$/, "").trim();
 }
 
 function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function balancedJsonAfter(text, marker) {
-    const markerIndex = text.indexOf(marker);
-    if (markerIndex < 0) return null;
-    const start = text.indexOf("{", markerIndex);
-    if (start < 0) return null;
-
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let i = start; i < text.length; i++) {
-        const ch = text[i];
-        if (inString) {
-            if (escaped) {
-                escaped = false;
-            } else if (ch === "\\") {
-                escaped = true;
-            } else if (ch === "\"") {
-                inString = false;
-            }
-            continue;
-        }
-        if (ch === "\"") {
-            inString = true;
-        } else if (ch === "{") {
-            depth++;
-        } else if (ch === "}") {
-            depth--;
-            if (depth === 0) return text.slice(start, i + 1);
-        }
-    }
-    return null;
-}
-
-function captionTracksFromPlayer(player) {
-    return player &&
-        player.captions &&
-        player.captions.playerCaptionsTracklistRenderer &&
-        Array.isArray(player.captions.playerCaptionsTracklistRenderer.captionTracks)
-        ? player.captions.playerCaptionsTracklistRenderer.captionTracks
-        : [];
-}
-
-function extractCaptionTracksFromScripts() {
-    for (const script of document.scripts) {
-        const text = script.textContent || "";
-        if (!text.includes("ytInitialPlayerResponse")) continue;
-        const jsonText = balancedJsonAfter(text, "ytInitialPlayerResponse");
-        if (!jsonText) continue;
-        try {
-            const tracks = captionTracksFromPlayer(JSON.parse(jsonText));
-            if (tracks.length) return tracks;
-        } catch (_) {}
-    }
-    return [];
-}
-
-function extractCaptionTracksFromPageContext() {
-    return new Promise((resolve) => {
-        const requestId = `youyaku-caption-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const cleanup = () => {
-            window.removeEventListener(requestId, receive);
-            script.remove();
-        };
-        const timer = setTimeout(() => {
-            cleanup();
-            resolve([]);
-        }, 800);
-        const receive = (event) => {
-            clearTimeout(timer);
-            cleanup();
-            try {
-                const player = JSON.parse(event.detail || "{}");
-                resolve(captionTracksFromPlayer(player));
-            } catch (_) {
-                resolve([]);
-            }
-        };
-        const script = document.createElement("script");
-        script.textContent = `
-(() => {
-    const player = window.ytInitialPlayerResponse ||
-        (window.ytplayer && window.ytplayer.config && window.ytplayer.config.args &&
-            JSON.parse(window.ytplayer.config.args.raw_player_response || "{}")) ||
-        {};
-    window.dispatchEvent(new CustomEvent(${JSON.stringify(requestId)}, { detail: JSON.stringify(player) }));
-})();
-`;
-        window.addEventListener(requestId, receive, { once: true });
-        (document.documentElement || document.head).appendChild(script);
-    });
-}
-
-async function extractCaptionTracksFromPage() {
-    const fromContext = await extractCaptionTracksFromPageContext();
-    if (fromContext.length) return fromContext;
-    return extractCaptionTracksFromScripts();
-}
-
-function captionUrlWithFormat(baseUrl, format, targetLanguage = "") {
-    const url = new URL(baseUrl);
-    if (format !== "original") {
-        url.searchParams.set("fmt", format);
-    }
-    if (targetLanguage) {
-        url.searchParams.set("tlang", targetLanguage);
-    }
-    return url.toString();
-}
-
-async function fetchCaptionTextFromPage(tracks, language = "ja") {
-    const attempts = [];
-    const formats = ["json3", "original", "srv3", "vtt"];
-    const desiredLanguage = String(language || "ja").toLowerCase();
-    for (const track of Array.isArray(tracks) ? tracks : []) {
-        if (!track || !track.baseUrl) continue;
-        const targetLanguage = track.isTranslatable && String(track.languageCode || "").toLowerCase() !== desiredLanguage
-            ? desiredLanguage
-            : "";
-        const variants = targetLanguage ? ["direct", `tlang:${targetLanguage}`] : ["direct"];
-        for (const variant of variants) {
-            for (const format of formats) {
-                if (format === "original" && variant !== "direct") continue;
-            try {
-                const response = await fetch(captionUrlWithFormat(
-                    track.baseUrl,
-                    format,
-                    variant.startsWith("tlang:") ? targetLanguage : ""
-                ), { credentials: "include" });
-                const contentType = response.headers.get("content-type") || "";
-                const text = response.ok ? await response.text() : "";
-                attempts.push({
-                    format,
-                    variant,
-                    httpStatus: response.status,
-                    contentType,
-                    responseLength: text.length,
-                    languageCode: track.languageCode || "",
-                    kind: track.kind || "",
-                });
-                if (response.ok && text.trim()) {
-                    return { ok: true, text, attempts, format, contentType, languageCode: track.languageCode || "", kind: track.kind || "" };
-                }
-            } catch (err) {
-                attempts.push({
-                    format,
-                    variant,
-                    error: String(err).slice(0, 160),
-                    languageCode: track.languageCode || "",
-                    kind: track.kind || "",
-                });
-            }
-            }
-        }
-    }
-    return { ok: false, reason: "page-caption-text-empty", attempts };
 }
 
 // 行頭がタイムスタンプ（0:00 / 1:23 / 1:02:03）の行数を数える。
@@ -639,13 +450,6 @@ function elementLabel(el) {
         el.getAttribute("aria-label") || "",
         el.getAttribute("title") || "",
     ].join(" ").replace(/\s+/g, " ").trim();
-}
-
-function clickFirstButtonMatching(pattern) {
-    const button = visibleButtons().find((el) => pattern.test(elementLabel(el)));
-    if (!button) return "";
-    button.click();
-    return elementLabel(button).slice(0, 120);
 }
 
 function buttonLabelSamples(pattern, limit = 12) {
@@ -1032,38 +836,6 @@ function logEvent(event, details = {}) {
     } catch (_) {}
 }
 
-browser.runtime.onMessage.addListener((request) => {
-    if (!request) return;
-    if (request.type === "getYouYakuCaptionTracks") {
-        return extractCaptionTracksFromPage().then((tracks) => ({
-            ok: tracks.length > 0,
-            tracks,
-            trackCount: tracks.length,
-            videoId: currentWatchVideoId() || extractVideoId(location.href) || "",
-            url: location.href,
-            reason: tracks.length ? "" : "page-caption-tracks-not-found",
-            contentBuild: DEV_BUILD,
-        }));
-    }
-    if (request.type === "fetchYouYakuCaptionText") {
-        return fetchCaptionTextFromPage(request.tracks, request.language).then((response) => ({
-            ...response,
-            videoId: currentWatchVideoId() || extractVideoId(location.href) || "",
-            url: location.href,
-            contentBuild: DEV_BUILD,
-        }));
-    }
-    if (request.type === "fetchYouYakuTranscriptDom") {
-        const expectedVideoId = request.videoId || currentWatchVideoId() || "";
-        return fetchTranscriptFromPageDom(expectedVideoId).then((response) => ({
-            ...response,
-            videoId: currentWatchVideoId() || extractVideoId(location.href) || "",
-            url: location.href,
-            contentBuild: DEV_BUILD,
-        }));
-    }
-});
-
 async function pollSummaryJob(jobId) {
     for (let i = 0; i < 320; i++) {
         await delay(1500);
@@ -1085,20 +857,30 @@ async function resolvePendingResponse(response) {
     return response;
 }
 
-async function requestSummary(button, videoId, anchor) {
+async function requestSummary(button, videoId) {
     if (button.classList.contains("is-busy")) return;
-    logEvent("summary-button-click", { videoId, title: nearestVideoTitle(anchor) });
+    logEvent("summary-button-click", { videoId, title: currentVideoTitle() });
     // 200ms 以内に進捗表示（同期的に即時切替）。
     button.classList.add("is-busy");
     button.disabled = true;
     const originalLabel = button.textContent;
-    button.textContent = "…";
+    const originalAriaLabel = button.getAttribute("aria-label");
+    setSummaryButtonTask(button, "字幕取得中");
+    const ctx = {
+        button,
+        videoId,
+        title: currentVideoTitle(),
+        transcript: "",
+        currentResponse: null,
+        currentDetail: false,
+    };
+    showPanelLoading(ctx, "字幕取得中");
 
     const payload = {
         type: "summarize",
         videoId,
         url: canonicalWatchUrl(videoId),
-        title: nearestVideoTitle(anchor),
+        title: ctx.title,
     };
 
     // watch ページ上ではこの content script 自身が文字起こしを取得し payload に載せる。
@@ -1116,6 +898,9 @@ async function requestSummary(button, videoId, anchor) {
         } else {
             payload.transcript = dom.text;
             payload.transcriptStatus = { reason: "", source: dom.source || "transcript-dom", lineCount: dom.lineCount || 0, quality: dom.quality || null };
+            ctx.transcript = dom.text;
+            setSummaryButtonTask(button, "要約作成中");
+            showPanelLoading(ctx, "要約作成中");
         }
     } catch (err) {
         logEvent("inline-transcript-error", { videoId, error: String(err) });
@@ -1127,7 +912,7 @@ async function requestSummary(button, videoId, anchor) {
             logEvent("summary-request", { videoId, hasTranscript: !!payload.transcript });
             response = await browser.runtime.sendMessage(payload);
             response = await resolvePendingResponse(response);
-            logEvent("summary-response", { videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind, sourceMode: response && response.sourceMode, cached: !!(response && response.cached) });
+            logEvent("summary-response", { videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind, cached: !!(response && response.cached) });
         }
     } catch (err) {
         logEvent("summary-exception", { videoId, error: String(err) });
@@ -1136,9 +921,13 @@ async function requestSummary(button, videoId, anchor) {
         button.classList.remove("is-busy");
         button.disabled = false;
         button.textContent = originalLabel;
+        if (originalAriaLabel) button.setAttribute("aria-label", originalAriaLabel);
+        else button.removeAttribute("aria-label");
     }
 
-    showPanel(response, { button, videoId, transcript: payload.transcript || "" });
+    ctx.transcript = payload.transcript || ctx.transcript || "";
+    if (currentWatchVideoId() !== videoId) return;
+    showPanel(response, ctx);
 }
 
 // ---- 結果パネル --------------------------------------------------------------
@@ -1149,17 +938,30 @@ function ensurePanel() {
     panel = document.createElement("div");
     panel.id = PANEL_ID;
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "AI 要約");
+    panel.setAttribute("aria-label", "YouYakuTube");
     document.body.appendChild(panel);
 
     // パネル外クリックで閉じる。
     document.addEventListener("click", (e) => {
-        if (!panel.contains(e.target) && !e.target.classList.contains(BUTTON_CLASS)) {
+        const eventPath = typeof e.composedPath === "function" ? e.composedPath() : [];
+        const summaryButton = e.target && typeof e.target.closest === "function"
+            ? e.target.closest(`#${WATCH_BUTTON_ID}`)
+            : null;
+        if (!eventPath.includes(panel) && !panel.contains(e.target) && !summaryButton) {
             panel.style.display = "none";
         }
     });
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") panel.style.display = "none";
+    });
+    panel.addEventListener("click", (event) => {
+        const timestampLink = event.target.closest("a.youyaku-timestamp");
+        if (!timestampLink) return;
+        event.preventDefault();
+        const seconds = Number(timestampLink.dataset.seconds);
+        const videoId = timestampLink.dataset.videoId || currentWatchVideoId();
+        if (!Number.isFinite(seconds) || seconds < 0 || !videoId) return;
+        playVideoAtTimestamp(videoId, seconds);
     });
     return panel;
 }
@@ -1170,14 +972,14 @@ function positionPanel(panel, button) {
         return;
     }
     panel.classList.remove("is-sheet");
-    const rect = button.getBoundingClientRect();
-    const width = Math.min(380, window.innerWidth - 24);
+    const rect = button && button.isConnected
+        ? button.getBoundingClientRect()
+        : { left: 12, right: 772, top: 12, bottom: 48 };
+    const width = Math.min(760, window.innerWidth - 24);
     let left = rect.right - width;
     left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
-    let top = rect.bottom + 8;
-    if (top + 320 > window.innerHeight) {
-        top = Math.max(12, rect.top - 8 - Math.min(320, window.innerHeight * 0.6));
-    }
+    const panelHeight = Math.min(840, window.innerHeight - 24);
+    let top = Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panelHeight - 12));
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
 }
@@ -1188,35 +990,142 @@ function escapeHtml(s) {
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-function renderSummaryHtml(data) {
+function renderSummaryHtml(data, videoId) {
     let html = "";
     if (data.summary) {
         html += `<h4>概要</h4><p>${escapeHtml(data.summary)}</p>`;
     }
-    if (Array.isArray(data.key_points) && data.key_points.length) {
+    const keyPoints = normalizedKeyPoints(data);
+    if (keyPoints.length) {
         html += `<h4>重要ポイント</h4><ul>`;
-        for (const p of data.key_points) html += `<li>${escapeHtml(p)}</li>`;
-        html += `</ul>`;
-    }
-    if (Array.isArray(data.watch_sections) && data.watch_sections.length) {
-        html += `<h4>視聴すべき箇所</h4><ul>`;
-        for (const s of data.watch_sections) {
-            const ts = s.timestamp ? `<span class="youyaku-timestamp">${escapeHtml(s.timestamp)}</span> ` : "";
-            html += `<li>${ts}${escapeHtml(s.reason || "")}</li>`;
+        for (const item of keyPoints) {
+            const seconds = transcriptTimestampSeconds(item.timestamp);
+            const timestampLink = item.timestamp && Number.isFinite(seconds)
+                ? `<a class="youyaku-timestamp" href="${escapeHtml(canonicalWatchUrl(videoId))}&amp;t=${seconds}s" data-video-id="${escapeHtml(videoId)}" data-seconds="${seconds}">${escapeHtml(item.timestamp)}</a> `
+                : "";
+            html += `<li>${timestampLink}${escapeHtml(item.point)}</li>`;
         }
         html += `</ul>`;
     }
-    if (data.source_mode) {
+    if (data.conclusion) {
+        html += `<h4>結語</h4><p>${escapeHtml(data.conclusion)}</p>`;
+    }
+    if (data.source_mode && debugModeEnabled()) {
         html += `<p class="youyaku-muted">source: ${escapeHtml(data.source_mode)}</p>`;
     }
     return html;
 }
 
-function showPanel(response, ctx) {
-    logEvent("summary-panel-show", { videoId: ctx && ctx.videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind, sourceMode: response && response.sourceMode });
+function normalizedKeyPoints(data) {
+    const points = [];
+    if (Array.isArray(data && data.key_points)) {
+        for (const item of data.key_points) {
+            if (typeof item === "string" && item.trim()) {
+                points.push({ timestamp: "", point: item.trim() });
+                continue;
+            }
+            if (!item || typeof item !== "object") continue;
+            const point = String(item.point || item.text || item.reason || "").trim();
+            if (!point) continue;
+            points.push({
+                timestamp: String(item.timestamp || "").trim(),
+                point,
+            });
+        }
+    }
+    // 旧キャッシュ形式も独立セクションには戻さず、重要ポイントへ統合して表示する。
+    if (Array.isArray(data && data.watch_sections)) {
+        for (const section of data.watch_sections) {
+            if (!section || typeof section !== "object") continue;
+            const point = String(section.point || section.reason || "").trim();
+            if (!point) continue;
+            points.push({
+                timestamp: String(section.timestamp || "").trim(),
+                point,
+            });
+        }
+    }
+    return points;
+}
+
+function summaryPlainText(data, fallback) {
+    if (!data || typeof data !== "object") return fallback || "";
+    const lines = [];
+    if (data.summary) lines.push("概要", String(data.summary));
+    const keyPoints = normalizedKeyPoints(data);
+    if (keyPoints.length) {
+        lines.push("", "重要ポイント",
+            ...keyPoints.map((item) =>
+                `・${item.timestamp ? `${item.timestamp} ` : ""}${item.point}`.trim()));
+    }
+    if (data.conclusion) lines.push("", "結語", String(data.conclusion));
+    return lines.join("\n").trim() || fallback || "";
+}
+
+function panelHeaderHtml() {
+    const version = debugModeEnabled()
+        ? `<p class="youyaku-version">${escapeHtml(DEV_BUILD)}</p>`
+        : "";
+    return `
+        <div class="youyaku-header">
+            <div class="youyaku-title-block">
+                <h3>YouYakuTube</h3>
+                ${version}
+            </div>
+            <button class="youyaku-detail" type="button">詳細な要約</button>
+            <button class="youyaku-back" type="button">戻る</button>
+            <button class="youyaku-copy" type="button">コピー</button>
+            <button class="youyaku-close" type="button" aria-label="閉じる">&times;</button>
+        </div>
+    `;
+}
+
+function attachPanelActions(panel, ctx, plainForCopy, options = {}) {
+    panel.querySelector(".youyaku-close").addEventListener("click", () => {
+        panel.style.display = "none";
+    });
+
+    const detailButton = panel.querySelector(".youyaku-detail");
+    detailButton.disabled = !!options.loading || !!(ctx && ctx.currentDetail);
+    detailButton.addEventListener("click", () => {
+        requestSummaryRefresh(ctx, { detail: true });
+    });
+
+    panel.querySelector(".youyaku-back").addEventListener("click", () => {
+        panel.style.display = "none";
+        window.history.back();
+    });
+
+    const copyButton = panel.querySelector(".youyaku-copy");
+    copyButton.disabled = !plainForCopy || !!options.loading;
+    copyButton.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(plainForCopy);
+            copyButton.textContent = "コピー済み";
+        } catch (_) {
+            copyButton.textContent = "コピー失敗";
+        }
+        window.setTimeout(() => { copyButton.textContent = "コピー"; }, 1200);
+    });
+}
+
+function showPanelLoading(ctx, taskName) {
     injectStyles();
     const panel = ensurePanel();
-    panel.style.display = "block";
+    panel.style.display = "flex";
+    positionPanel(panel, ctx && ctx.button);
+    panel.innerHTML = `
+        ${panelHeaderHtml()}
+        <div class="youyaku-body"><p class="youyaku-muted">${escapeHtml(taskName)}…</p></div>
+    `;
+    attachPanelActions(panel, ctx, "", { loading: true });
+}
+
+function showPanel(response, ctx) {
+    logEvent("summary-panel-show", { videoId: ctx && ctx.videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind });
+    injectStyles();
+    const panel = ensurePanel();
+    panel.style.display = "flex";
     positionPanel(panel, ctx.button);
 
     let bodyHtml = "";
@@ -1226,8 +1135,8 @@ function showPanel(response, ctx) {
         let data = null;
         try { data = JSON.parse(response.text); } catch (_) { data = null; }
         if (data && typeof data === "object") {
-            bodyHtml = renderSummaryHtml(data);
-            plainForCopy = response.text;
+            bodyHtml = renderSummaryHtml(data, ctx.videoId);
+            plainForCopy = summaryPlainText(data, response.text);
         } else {
             // JSON 解析不能時はプレーンテキスト表示（仕様準拠）。
             bodyHtml = `<p>${escapeHtml(response.text)}</p>`;
@@ -1242,18 +1151,13 @@ function showPanel(response, ctx) {
     }
 
     panel.innerHTML = `
-        <button class="youyaku-close" aria-label="閉じる">&times;</button>
-        <h3>AI 要約</h3>
-        <p class="youyaku-version">${escapeHtml(DEV_BUILD)}</p>
+        ${panelHeaderHtml()}
         <div class="youyaku-body">${bodyHtml}</div>
-        <div class="youyaku-actions"></div>
     `;
 
-    panel.querySelector(".youyaku-close").addEventListener("click", () => {
-        panel.style.display = "none";
-    });
-
-    buildActions(panel.querySelector(".youyaku-actions"), ctx, plainForCopy);
+    ctx.currentResponse = response;
+    ctx.currentPlainForCopy = plainForCopy;
+    attachPanelActions(panel, ctx, plainForCopy);
 }
 
 function renderErrorHtml(kind, response) {
@@ -1281,10 +1185,6 @@ function renderErrorHtml(kind, response) {
                         ? "文字起こしパネルは見つかりましたが、完全な字幕として読み取れませんでした。ページを再読み込みして再試行してください。"
                         : "YouTube の文字起こしが利用できる動画で、ページを再読み込みして再試行してください。"}</p>`;
         }
-        case "unavailable-video": {
-            const detail = response && response.error ? `<p class="youyaku-muted">${escapeHtml(response.error)}</p>` : "";
-            return `<p class="youyaku-error">この動画は URL 直接要約の対象外です（非公開・限定公開の可能性）。</p>${detail}`;
-        }
         case "network":
             return `<p class="youyaku-error">ネットワークに接続できませんでした。</p>
                     <p class="youyaku-muted">接続を確認して「再生成」で再試行してください。</p>`;
@@ -1293,54 +1193,51 @@ function renderErrorHtml(kind, response) {
             if (response && response.httpStatus) details.push(`HTTP ${response.httpStatus}`);
             if (response && response.error) details.push(response.error);
             if (response && response.raw && !details.length) details.push(response.raw);
-            if (response && response.contentBuild) details.push(response.contentBuild);
-            if (response && response.nativeBuild) details.push(response.nativeBuild);
-            if (response && response.backgroundBuild) details.push(response.backgroundBuild);
+            if (debugModeEnabled()) {
+                if (response && response.contentBuild) details.push(response.contentBuild);
+                if (response && response.nativeBuild) details.push(response.nativeBuild);
+                if (response && response.backgroundBuild) details.push(response.backgroundBuild);
+            }
             return `<p class="youyaku-error">要約を取得できませんでした。</p>
                     <p class="youyaku-muted">${escapeHtml(details.join(" / ") || "不明なエラー")}</p>`;
         }
     }
 }
 
-function buildActions(container, ctx, plainForCopy) {
-    const mk = (label, handler) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = label;
-        b.addEventListener("click", handler);
-        return b;
-    };
-
-    container.appendChild(mk("動画を開く", () => {
-        window.open(canonicalWatchUrl(ctx.videoId), "_blank", "noopener");
-    }));
-
-    if (plainForCopy) {
-        container.appendChild(mk("コピー", async (e) => {
-            try {
-                await navigator.clipboard.writeText(plainForCopy);
-                e.target.textContent = "コピー済み";
-            } catch (_) {
-                e.target.textContent = "コピー失敗";
-            }
-        }));
+function playVideoAtTimestamp(videoId, seconds) {
+    if (currentWatchVideoId() !== videoId) {
+        location.href = `${canonicalWatchUrl(videoId)}&t=${Math.floor(seconds)}s`;
+        return;
     }
-
-    container.appendChild(mk("再生成", () => {
-        requestSummaryRefresh(ctx);
-    }));
-
-    container.appendChild(mk("詳細な要約", () => {
-        requestSummaryRefresh(ctx, { detail: true });
-    }));
+    const video = document.querySelector("video");
+    if (!video) return;
+    userAllowedPlaybackVideoId = videoId;
+    userPlayIntentUntil = Date.now() + 3000;
+    video.currentTime = seconds;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {});
+    }
 }
 
 async function requestSummaryRefresh(ctx, opts = {}) {
-    const panel = document.getElementById(PANEL_ID);
-    if (panel) panel.querySelector(".youyaku-body").innerHTML = `<p class="youyaku-muted">生成中…</p>`;
+    const button = ctx.button;
+    const originalLabel = button && button.textContent;
+    const originalAriaLabel = button && button.getAttribute("aria-label");
+    if (button) {
+        button.classList.add("is-busy");
+        button.disabled = true;
+    }
+    if (opts.detail) {
+        ctx.currentDetail = true;
+    }
+    const initialTask = ctx.transcript ? "要約作成中" : "字幕取得中";
+    setSummaryButtonTask(button, initialTask);
+    showPanelLoading(ctx, initialTask);
     let response;
     try {
         if (!ctx.transcript) {
+            setSummaryButtonTask(button, "字幕取得中");
             const dom = await fetchTranscriptFromPageDom(ctx.videoId);
             if (!dom || !dom.ok || !dom.text) {
                 response = {
@@ -1357,6 +1254,8 @@ async function requestSummaryRefresh(ctx, opts = {}) {
             showPanel(response, ctx);
             return;
         }
+        setSummaryButtonTask(button, "要約作成中");
+        showPanelLoading(ctx, "要約作成中");
         response = await browser.runtime.sendMessage({
             type: "summarize",
             videoId: ctx.videoId,
@@ -1364,12 +1263,29 @@ async function requestSummaryRefresh(ctx, opts = {}) {
             refresh: true,
             detail: !!opts.detail,
             transcript: ctx.transcript || "",
+            title: ctx.title || currentVideoTitle(),
         });
         response = await resolvePendingResponse(response);
     } catch (err) {
         response = { ok: false, error: String(err), errorKind: "unknown" };
+    } finally {
+        if (button) {
+            button.classList.remove("is-busy");
+            button.disabled = false;
+            button.textContent = originalLabel || SUMMARY_BUTTON_LABEL;
+            if (originalAriaLabel) button.setAttribute("aria-label", originalAriaLabel);
+            else button.removeAttribute("aria-label");
+        }
     }
-    showPanel(response, ctx);
+    if (currentWatchVideoId() === ctx.videoId) {
+        showPanel(response, ctx);
+    }
+}
+
+function setSummaryButtonTask(button, taskName) {
+    if (!button) return;
+    button.textContent = taskName;
+    button.setAttribute("aria-label", taskName);
 }
 
 // ---- YouTube 動画ページ補助 --------------------------------------------------
@@ -1382,36 +1298,36 @@ function currentWatchVideoId() {
 
 function pauseCurrentVideo() {
     const video = document.querySelector("video");
-    let didPause = false;
+    let pausedActivePlayback = false;
     if (video) {
         if (!video.paused) {
             video.pause();
-            didPause = true;
+            pausedActivePlayback = true;
         }
         video.autoplay = false;
         video.removeAttribute("autoplay");
     }
-
-    const playButton = document.querySelector("button.ytp-play-button");
-    const label = playButton ? elementLabel(playButton) : "";
-    if (playButton && /一時停止|Pause/i.test(label)) {
-        activateElement(playButton);
-        didPause = true;
-    }
-    return !!video || didPause;
+    return pausedActivePlayback;
 }
 
-function userRecentlyRequestedPlayback() {
-    return Date.now() < userPlayIntentUntil;
+function userRecentlyRequestedPlayback(videoId = currentWatchVideoId()) {
+    return !!videoId &&
+        userAllowedPlaybackVideoId === videoId &&
+        Date.now() < userPlayIntentUntil;
 }
 
 function markUserPlaybackIntent(event) {
     const target = event.target;
-    if (!target || typeof target.closest !== "function") return;
-    const inPlayer = target.closest(".html5-video-player") ||
+    const canInspectTarget = target && typeof target.closest === "function";
+    const inPlayer = canInspectTarget && (
+        target.closest(".html5-video-player") ||
         target.closest("button.ytp-play-button") ||
-        target.tagName === "VIDEO";
-    if (!inPlayer) return;
+        target.tagName === "VIDEO"
+    );
+    const key = event.type === "keydown" ? event.key : "";
+    const editableTarget = canInspectTarget && target.closest("input, textarea, [contenteditable='true']");
+    const isPlaybackKey = !editableTarget && [" ", "k", "K", "MediaPlayPause"].includes(key);
+    if (!inPlayer && !isPlaybackKey) return;
 
     userPlayIntentUntil = Date.now() + 2500;
     const videoId = currentWatchVideoId();
@@ -1421,449 +1337,58 @@ function markUserPlaybackIntent(event) {
     }
 }
 
-function guardVideoAgainstUnexpectedPlayback(videoId) {
-    const video = document.querySelector("video");
-    if (!video) return;
-    if (guardedVideo === video && guardedVideoId === videoId) return;
-    guardedVideo = video;
-    guardedVideoId = videoId;
-    video.addEventListener("play", () => {
-        if (currentWatchVideoId() !== videoId) return;
-        if (userAllowedPlaybackVideoId === videoId || userRecentlyRequestedPlayback()) return;
-        window.setTimeout(() => {
-            if (currentWatchVideoId() === videoId &&
-                userAllowedPlaybackVideoId !== videoId &&
-                !userRecentlyRequestedPlayback()) {
-                logEvent("unexpected-playback-paused", { videoId });
-                pauseCurrentVideo();
-            }
-        }, 0);
+function clearInitialPauseTimers() {
+    for (const timer of initialPauseTimers) window.clearTimeout(timer);
+    initialPauseTimers.clear();
+    scheduledPauseVideoId = "";
+}
+
+async function enforceInitialPause(videoId = currentWatchVideoId()) {
+    if (!videoId || currentWatchVideoId() !== videoId) return;
+    if (userAllowedPlaybackVideoId === videoId || userRecentlyRequestedPlayback(videoId)) return;
+    const settings = await loadPageSettings();
+    if (!settings.pauseOnWatchOpen) return;
+    if (pauseCurrentVideo()) {
+        logEvent("initial-autoplay-paused", { videoId });
+    }
+}
+
+function scheduleInitialPause() {
+    const videoId = currentWatchVideoId();
+    if (!videoId) return;
+    if (scheduledPauseVideoId === videoId) return;
+
+    clearInitialPauseTimers();
+    scheduledPauseVideoId = videoId;
+    for (const waitMs of [0, 100, 300, 700, 1500, 3000, 5000]) {
+        const timer = window.setTimeout(() => {
+            initialPauseTimers.delete(timer);
+            enforceInitialPause(videoId);
+        }, waitMs);
+        initialPauseTimers.add(timer);
+    }
+}
+
+function installPlaybackListeners() {
+    if (playbackListenersInstalled) return;
+    playbackListenersInstalled = true;
+
+    document.addEventListener("pointerdown", markUserPlaybackIntent, true);
+    document.addEventListener("keydown", markUserPlaybackIntent, true);
+    document.addEventListener("play", (event) => {
+        const video = event.target;
+        if (!video || video.tagName !== "VIDEO") return;
+        const videoId = currentWatchVideoId();
+        if (!videoId) return;
+        enforceInitialPause(videoId);
     }, true);
+
+    // document_start から設定を読み始め、YouTube の初回 play より先に停止準備を行う。
+    loadPageSettings().then(scheduleInitialPause);
 }
 
-async function pauseVideoForAWhile(videoId) {
-    for (let i = 0; i < 20; i++) {
-        if (currentWatchVideoId() !== videoId || userAllowedPlaybackVideoId === videoId) return;
-        pauseCurrentVideo();
-        await delay(250);
-    }
-}
-
-function visibleElement(el) {
-    if (!el || el.closest("#youyaku-panel")) return false;
-    const rect = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    return rect.width > 0 &&
-        rect.height > 0 &&
-        rect.bottom > 0 &&
-        rect.right > 0 &&
-        rect.top < window.innerHeight &&
-        rect.left < window.innerWidth &&
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        style.opacity !== "0";
-}
-
-function elementLabel(el) {
-    return [
-        el.getAttribute("aria-label") || "",
-        el.getAttribute("title") || "",
-        el.textContent || "",
-    ].join(" ").replace(/\s+/g, " ").trim();
-}
-
-function findYouTubeGeminiAskButton() {
-    const dedicated = Array.from(document.querySelectorAll(
-        "button-view-model.ytd-menu-renderer.you-chat-entrypoint-button button, " +
-        "button-view-model.you-chat-entrypoint-button button, " +
-        "button.ytSpecButtonShapeHost"
-    )).find((button) => visibleElement(button) && /質問する|この動画について質問|Ask/i.test(elementLabel(button)));
-    if (dedicated) return dedicated;
-
-    const candidates = document.querySelectorAll(
-        'button, [role="button"], ytd-button-renderer, yt-button-shape, a, tp-yt-paper-button'
-    );
-    for (const el of candidates) {
-        if (!visibleElement(el)) continue;
-        const label = elementLabel(el);
-        if (!label) continue;
-        const isAskButton = label.includes("質問する") || label.includes("この動画について質問");
-        const isSubmitButton = label.includes("Gemini に質問する") || label.includes("質問を入力");
-        if (isAskButton && !isSubmitButton) {
-            const button = el.matches("button, [role='button'], a")
-                ? el
-                : el.querySelector("button, [role='button'], a");
-            if (button && visibleElement(button)) return button;
-        }
-    }
-    return null;
-}
-
-function findYouTubeGeminiRoot() {
-    const direct = document.querySelector(
-        "#youchat, " +
-        "ytd-engagement-panel-section-list-renderer[target-id*='youchat'], " +
-        "ytd-engagement-panel-section-list-renderer[target-id*='chat']"
-    );
-    if (direct && visibleElement(direct)) return direct;
-
-    return Array.from(document.querySelectorAll(
-        "ytd-engagement-panel-section-list-renderer, #secondary, #below, #primary"
-    )).find((el) => visibleElement(el) && elementLabel(el).includes("この動画について質問する")) || null;
-}
-
-function youTubeGeminiPanelContainer(root) {
-    return root && root.closest
-        ? root.closest("ytd-engagement-panel-section-list-renderer") || root
-        : root;
-}
-
-function youTubeGeminiPanelIsExpanded(root) {
-    const panel = youTubeGeminiPanelContainer(root);
-    if (!panel) return false;
-    const visibility = panel.getAttribute("visibility");
-    return !visibility || visibility === "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED";
-}
-
-function youTubeGeminiPanelIsBusy(root) {
-    const panel = youTubeGeminiPanelContainer(root);
-    if (!panel) return false;
-    return Array.from(panel.querySelectorAll('[aria-busy="true"]')).some(visibleElement);
-}
-
-function elementDisabled(el) {
-    return el.disabled === true ||
-        el.getAttribute("disabled") != null ||
-        el.getAttribute("aria-disabled") === "true" ||
-        el.getAttribute("data-disabled") === "true";
-}
-
-function youtubeGeminiPanelLooksOpen() {
-    const root = findYouTubeGeminiRoot();
-    if (root) return youTubeGeminiPanelIsExpanded(root);
-    return Array.from(document.querySelectorAll("h1, h2, h3, [role='heading']"))
-        .some((el) => visibleElement(el) && elementLabel(el).includes("この動画について質問する"));
-}
-
-function youtubeGeminiPanelReadyForAction() {
-    const root = findYouTubeGeminiRoot();
-    return !!root && youTubeGeminiPanelIsExpanded(root) && !youTubeGeminiPanelIsBusy(root);
-}
-
-function findYouTubeGeminiChipButton() {
-    // YouTube は要約チップの CSS クラスを yt* → ytw* へ変更済み（中間タグ yt-chip-cloud-chip-renderer も廃止）。
-    // プレフィックスの再変更に備え、クラス名は部分一致で拾う。
-    const chips = Array.from(document.querySelectorAll(
-        'you-chat-chips-data button, button[class*="YouChatChipsDataChip"]'
-    ));
-    const usable = chips.filter((button) => {
-        if (!youtubeGeminiPanelReadyForAction() || !visibleElement(button) || elementDisabled(button)) return false;
-        const label = elementLabel(button);
-        return /動画を要約|動画の要約|要約して|要約|summar/i.test(label);
-    });
-    return usable[0] || null;
-}
-
-function youTubeGeminiPanelRect() {
-    const root = findYouTubeGeminiRoot();
-    if (root) return root.getBoundingClientRect();
-
-    const heading = Array.from(document.querySelectorAll("h1, h2, h3, [role='heading']"))
-        .find((el) => visibleElement(el) && elementLabel(el).includes("この動画について質問する"));
-    if (!heading) return null;
-    const headingRect = heading.getBoundingClientRect();
-    let node = heading.parentElement;
-    for (let i = 0; i < 8 && node; i++) {
-        const rect = node.getBoundingClientRect();
-        if (rect.left <= headingRect.left + 4 &&
-            rect.right >= headingRect.right - 4 &&
-            rect.height > 180 &&
-            rect.width > 260) {
-            return rect;
-        }
-        node = node.parentElement;
-    }
-    return {
-        left: Math.max(0, headingRect.left - 24),
-        right: window.innerWidth,
-        top: Math.max(0, headingRect.top - 24),
-        bottom: window.innerHeight,
-    };
-}
-
-function isInYouTubeGeminiPanel(el) {
-    if (!visibleElement(el)) return false;
-    const root = findYouTubeGeminiRoot();
-    if (root && root.contains(el)) {
-        return youTubeGeminiPanelIsExpanded(root);
-    }
-
-    const panelRect = youTubeGeminiPanelRect();
-    if (!panelRect) return false;
-    const rect = el.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height / 2;
-    return centerX >= panelRect.left &&
-        centerX <= panelRect.right &&
-        centerY >= panelRect.top &&
-        centerY <= panelRect.bottom;
-}
-
-function findYouTubeGeminiSummaryButton() {
-    const chip = findYouTubeGeminiChipButton();
-    if (chip) return chip;
-
-    const candidates = Array.from(document.querySelectorAll(
-        'button, [role="button"], ytd-button-renderer, yt-button-shape, tp-yt-paper-button'
-    )).filter((el) => youtubeGeminiPanelReadyForAction() && isInYouTubeGeminiPanel(el) && !elementDisabled(el));
-
-    const usable = candidates.filter((el) => {
-        const label = elementLabel(el);
-        if (!label) return false;
-        if (label.includes("閉じる") || label.includes("Gemini に質問する") || label.includes("質問を入力")) return false;
-        return true;
-    });
-
-    const exact = usable.find((el) => /動画を要約|動画の要約|要約して/.test(elementLabel(el)));
-    if (exact) return exact.matches("button, [role='button']") ? exact : exact.querySelector("button, [role='button']") || exact;
-
-    const summaryLike = usable.find((el) => /要約|summar/i.test(elementLabel(el)));
-    if (summaryLike) return summaryLike.matches("button, [role='button']") ? summaryLike : summaryLike.querySelector("button, [role='button']") || summaryLike;
-
-    const textMatches = Array.from(document.querySelectorAll("body *"))
-        .filter((el) => {
-            if (!isInYouTubeGeminiPanel(el)) return false;
-            const label = elementLabel(el);
-            return /動画を要約|動画の要約|要約して|要約|summar/i.test(label) &&
-                !/閉じる|Gemini に質問する|質問を入力/.test(label);
-        });
-
-    for (const el of textMatches) {
-        const clickable = el.closest("button, [role='button'], a, ytd-button-renderer, yt-button-shape, tp-yt-paper-button");
-        if (clickable && visibleElement(clickable) && !elementDisabled(clickable)) return clickable;
-        if (el.getAttribute("tabindex") != null) return el;
-    }
-    return null;
-}
-
-function activateElement(el) {
-    try { el.scrollIntoView({ block: "center", inline: "center" }); } catch (_) {}
-    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-        el.dispatchEvent(new MouseEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            view: window,
-        }));
-    }
-    el.click();
-}
-
-function findYouTubeGeminiTextbox() {
-    const candidates = Array.from(document.querySelectorAll(
-        'textarea, input[type="text"], [contenteditable="true"], [role="textbox"]'
-    )).filter((el) => youtubeGeminiPanelReadyForAction() && isInYouTubeGeminiPanel(el) && !elementDisabled(el));
-    return candidates.find((el) => {
-        const label = elementLabel(el);
-        return /質問|入力|Ask|ask/i.test(label) || el.matches("textarea, input, [contenteditable='true']");
-    }) || null;
-}
-
-function setTextInputValue(el, text) {
-    el.focus();
-    el.dispatchEvent(new InputEvent("beforeinput", {
-        bubbles: true,
-        cancelable: true,
-        inputType: "insertText",
-        data: text,
-    }));
-    if (el.matches("textarea, input")) {
-        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-        if (setter) {
-            setter.call(el, text);
-        } else {
-            el.value = text;
-        }
-    } else {
-        el.textContent = text;
-    }
-    el.dispatchEvent(new InputEvent("input", {
-        bubbles: true,
-        inputType: "insertText",
-        data: text,
-    }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-function findYouTubeGeminiSendButton() {
-    const candidates = Array.from(document.querySelectorAll(
-        'button, [role="button"], yt-icon-button, ytd-button-renderer, yt-button-shape, tp-yt-paper-button'
-    )).filter((el) => youtubeGeminiPanelReadyForAction() && isInYouTubeGeminiPanel(el) && !elementDisabled(el));
-    return candidates.find((el) => {
-        const label = elementLabel(el);
-        return /Gemini に質問する|送信|send|submit/i.test(label);
-    }) || candidates.find((el) => {
-        const label = elementLabel(el);
-        if (label) return false;
-        const textbox = findYouTubeGeminiTextbox();
-        if (!textbox) return false;
-        const textboxRect = textbox.getBoundingClientRect();
-        const rect = el.getBoundingClientRect();
-        const centerY = rect.top + rect.height / 2;
-        return rect.width <= 72 &&
-            rect.height <= 72 &&
-            rect.left >= textboxRect.right - 8 &&
-            centerY >= textboxRect.top - 24 &&
-            centerY <= textboxRect.bottom + 24;
-    }) || null;
-}
-
-function geminiReadySignature() {
-    const panelRect = youTubeGeminiPanelRect();
-    const chip = findYouTubeGeminiChipButton();
-    if (chip) return `chip::${elementLabel(chip)}`;
-    if (!panelRect) return "";
-    const buttonLabels = Array.from(document.querySelectorAll(
-        'button, [role="button"], ytd-button-renderer, yt-button-shape, tp-yt-paper-button'
-    ))
-        .filter(isInYouTubeGeminiPanel)
-        .map(elementLabel)
-        .filter(Boolean)
-        .join("|");
-    const textbox = findYouTubeGeminiTextbox();
-    return [
-        Math.round(panelRect.left),
-        Math.round(panelRect.top),
-        textbox ? "textbox" : "no-textbox",
-        buttonLabels,
-    ].join("::");
-}
-
-async function waitForYouTubeGeminiPanelReady(videoId) {
-    let previous = "";
-    let stableCount = 0;
-    for (let i = 0; i < 36; i++) {
-        if (currentWatchVideoId() !== videoId) return false;
-        if (!youtubeGeminiPanelLooksOpen()) {
-            previous = "";
-            stableCount = 0;
-            await delay(500);
-            continue;
-        }
-        const hasAction = !!findYouTubeGeminiSummaryButton() || !!findYouTubeGeminiTextbox();
-        const signature = geminiReadySignature();
-        if (hasAction && signature && signature === previous) {
-            stableCount += 1;
-            if (stableCount >= 2) return true;
-        } else {
-            stableCount = 0;
-            previous = signature;
-        }
-        await delay(500);
-    }
-    return !!findYouTubeGeminiSummaryButton() || !!findYouTubeGeminiTextbox();
-}
-
-async function submitYouTubeGeminiPrompt(videoId, prompt) {
-    if (lastAutoSummaryClickVideoId === videoId) return true;
-    const textbox = findYouTubeGeminiTextbox();
-    if (!textbox) return false;
-    logEvent("youtube-gemini-prompt-fill", { videoId, prompt });
-    setTextInputValue(textbox, prompt);
-    await delay(250);
-
-    const sendButton = findYouTubeGeminiSendButton();
-    if (sendButton) {
-        logEvent("youtube-gemini-prompt-send-click", { videoId, label: elementLabel(sendButton) });
-        activateElement(sendButton);
-        lastAutoSummaryClickVideoId = videoId;
-        return true;
-    }
-
-    for (const type of ["keydown", "keypress", "keyup"]) {
-        textbox.dispatchEvent(new KeyboardEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            key: "Enter",
-            code: "Enter",
-            keyCode: 13,
-            which: 13,
-        }));
-    }
-    logEvent("youtube-gemini-prompt-enter", { videoId });
-    lastAutoSummaryClickVideoId = videoId;
-    return true;
-}
-
-async function openYouTubeGeminiPanel(videoId) {
-    for (let i = 0; i < 36; i++) {
-        if (currentWatchVideoId() !== videoId) return false;
-        if (youtubeGeminiPanelLooksOpen()) {
-            if (lastGeminiOpenClickVideoId === videoId || findYouTubeGeminiSummaryButton()) return true;
-        }
-        const button = findYouTubeGeminiAskButton();
-        if (button) {
-            lastGeminiOpenClickVideoId = videoId;
-            logEvent("youtube-gemini-open-click", { videoId, label: elementLabel(button) });
-            activateElement(button);
-            return true;
-        }
-        await delay(500);
-    }
-    logEvent("youtube-gemini-open-failed", {
-        videoId,
-        panelOpen: youtubeGeminiPanelLooksOpen(),
-        rootFound: !!findYouTubeGeminiRoot(),
-        askButtonCount: Array.from(document.querySelectorAll("button, [role='button']"))
-            .filter((el) => /質問する|この動画について質問|Ask/i.test(elementLabel(el))).length,
-    });
-    return false;
-}
-
-async function clickYouTubeGeminiSummary(videoId) {
-    if (lastAutoSummaryClickVideoId === videoId) return true;
-    await waitForYouTubeGeminiPanelReady(videoId);
-    for (let i = 0; i < 24; i++) {
-        if (currentWatchVideoId() !== videoId) return false;
-        if (lastAutoSummaryClickVideoId === videoId) return true;
-        if (!youtubeGeminiPanelLooksOpen()) {
-            await delay(400);
-            continue;
-        }
-        const button = findYouTubeGeminiSummaryButton();
-        if (button) {
-            lastAutoSummaryClickVideoId = videoId;
-            logEvent("youtube-gemini-summary-click", { videoId, label: elementLabel(button) });
-            activateElement(button);
-            return true;
-        }
-        await delay(700);
-    }
-    logEvent("youtube-gemini-summary-failed", {
-        videoId,
-        panelOpen: youtubeGeminiPanelLooksOpen(),
-        ready: youtubeGeminiPanelReadyForAction(),
-        rootFound: !!findYouTubeGeminiRoot(),
-        summaryButtonFound: !!findYouTubeGeminiSummaryButton(),
-        textboxFound: !!findYouTubeGeminiTextbox(),
-    });
-    return false;
-}
-
-async function keepOpeningYouTubeGeminiPanel(videoId) {
-    for (let i = 0; i < 4; i++) {
-        if (currentWatchVideoId() !== videoId) return;
-        if (youtubeGeminiPanelLooksOpen() && lastGeminiOpenClickVideoId === videoId) return;
-        await openYouTubeGeminiPanel(videoId);
-        await delay(1200);
-    }
-}
-
-const WATCH_BUTTON_ID = "youyaku-watch-button";
-
-// watch ページに「この動画を要約」ボタンを注入する（②字幕要約の起動点）。
-// このボタン経由なら background は sender.tab.id を使い、この watch タブの
-// DOM 文字起こしパネルから字幕を取得できる。
+// watch ページへ要約ボタンを一つだけ置く。YouTube は SPA 遷移で DOM を再利用するため、
+// URL の動画 ID と描画済みプレーヤーの動画 ID が一致した時だけ挿入する。
 function injectWatchSummaryButton() {
     const existing = document.getElementById(WATCH_BUTTON_ID);
     if (location.pathname !== "/watch") {
@@ -1880,6 +1405,9 @@ function injectWatchSummaryButton() {
 
     if (existing) {
         existing.dataset.videoId = videoId;
+        if (!existing.disabled && !existing.classList.contains("is-busy")) {
+            existing.textContent = SUMMARY_BUTTON_LABEL;
+        }
         return;
     }
 
@@ -1893,7 +1421,7 @@ function injectWatchSummaryButton() {
     button.id = WATCH_BUTTON_ID;
     button.type = "button";
     button.dataset.videoId = videoId;
-    button.textContent = "YouYaku 要約";
+    button.textContent = SUMMARY_BUTTON_LABEL;
     button.setAttribute("aria-label", "この動画を AI 要約");
     button.style.cssText =
         "margin:8px 0; padding:8px 14px; border:none; border-radius:10px; " +
@@ -1904,111 +1432,81 @@ function injectWatchSummaryButton() {
         event.stopPropagation();
         const requestedVideoId = button.dataset.videoId || "";
         if (!requestedVideoId || transcriptRouteFailure(requestedVideoId)) return;
-        requestSummary(button, requestedVideoId, null);
+        automaticSummaryVideoId = requestedVideoId;
+        requestSummary(button, requestedVideoId);
     });
     host.appendChild(button);
     logEvent("watch-summary-button-inserted", { videoId });
 }
 
-async function applyWatchPageFeatures() {
+async function maybeStartAutomaticSummary(expectedVideoId = currentWatchVideoId()) {
+    if (!expectedVideoId || currentWatchVideoId() !== expectedVideoId) return;
+    if (automaticSummaryVideoId === expectedVideoId) return;
+    if (transcriptRouteFailure(expectedVideoId)) return;
+    const settings = await loadPageSettings();
+    if (!settings.autoSummarizeOnWatchOpen) return;
+    const button = document.getElementById(WATCH_BUTTON_ID);
+    if (!button || button.dataset.videoId !== expectedVideoId || button.disabled) return;
+    automaticSummaryVideoId = expectedVideoId;
+    logEvent("automatic-summary-start", { videoId: expectedVideoId });
+    requestSummary(button, expectedVideoId);
+}
+
+function scheduleAutomaticSummary() {
     const videoId = currentWatchVideoId();
     if (!videoId) return;
-
-    injectWatchSummaryButton();
-
-    const settings = await loadPageSettings();
-    const key = [
-        videoId,
-        settings.autoOpenYouTubeGemini ? "gemini" : "no-gemini",
-        settings.autoClickYouTubeGeminiSummary ? "summary" : "no-summary",
-        settings.pauseOnWatchOpen ? "pause" : "play",
-    ].join(":");
-    if (key === lastWatchFeatureKey || pendingWatchFeatureKeys.has(key)) return;
-    pendingWatchFeatureKeys.add(key);
-    lastWatchFeatureKey = key;
-    logEvent("watch-features-apply", { videoId, settings });
-
-    try {
-        if (settings.pauseOnWatchOpen) {
-            guardVideoAgainstUnexpectedPlayback(videoId);
-            pauseVideoForAWhile(videoId);
-        }
-        if (settings.autoOpenYouTubeGemini) {
-            keepOpeningYouTubeGeminiPanel(videoId).then(() => {
-                if (settings.autoClickYouTubeGeminiSummary && lastAutoSummaryClickVideoId !== videoId) {
-                    clickYouTubeGeminiSummary(videoId);
-                }
-            });
-        }
-    } finally {
-        window.setTimeout(() => pendingWatchFeatureKeys.delete(key), 5000);
+    for (const waitMs of [0, 350, 900, 1800]) {
+        window.setTimeout(() => maybeStartAutomaticSummary(videoId), waitMs);
     }
-}
-
-function checkForUrlChange() {
-    if (location.href === lastKnownUrl) return;
-    lastKnownUrl = location.href;
-    lastWatchFeatureKey = "";
-    lastGeminiOpenClickVideoId = "";
-    lastAutoSummaryClickVideoId = "";
-    userAllowedPlaybackVideoId = "";
-    setTimeout(applyWatchPageFeatures, 250);
-    setTimeout(applyWatchPageFeatures, 1000);
-    setTimeout(applyWatchPageFeatures, 2500);
-}
-
-async function pauseAfterResizeIfNeeded() {
-    const videoId = currentWatchVideoId();
-    if (!videoId) return;
-    const settings = await loadPageSettings();
-    if (!settings.pauseOnWatchOpen || userRecentlyRequestedPlayback() || userAllowedPlaybackVideoId === videoId) return;
-    pauseVideoForAWhile(videoId);
-}
-
-async function enforcePauseIfNeeded() {
-    const videoId = currentWatchVideoId();
-    if (!videoId || userRecentlyRequestedPlayback() || userAllowedPlaybackVideoId === videoId) return;
-    const settings = await loadPageSettings();
-    if (!settings.pauseOnWatchOpen) return;
-    guardVideoAgainstUnexpectedPlayback(videoId);
-    pauseCurrentVideo();
 }
 
 // ---- 起動と DOM 監視 ---------------------------------------------------------
 
-// ②（watch ページの字幕要約）に集中するため、YouTube ページ負荷の大きい機能は
-// 無効化している。以下は意図的に停止（関数定義は残置。将来復帰可能）:
-//   - サムネイル要約ボタン挿入（scanForThumbnails）
-//   - 全 DOM サブツリー監視の MutationObserver
-//   - YouTube 純正 Gemini パネルの自動表示・自動要約（applyWatchPageFeatures）
-//   - 自動再生抑制（pause 系）と各種 setInterval / resize / pointer 監視
-// 有効なのは watch ページへの「YouYaku 要約」ボタン注入のみ。
+// YouTube はページ全体を再読み込みせず、独自イベントで動画を切り替える。
+// 全 DOM を監視すると表示速度を落とすため、ナビゲーションイベントだけを購読する。
 function start() {
     injectStyles();
 
     const injectWatchButtonWithRetries = () => {
-        injectWatchSummaryButton();
-        setTimeout(injectWatchSummaryButton, 400);
-        setTimeout(injectWatchSummaryButton, 1200);
+        const injectAndStart = () => {
+            injectWatchSummaryButton();
+            scheduleAutomaticSummary();
+        };
+        injectAndStart();
+        setTimeout(injectAndStart, 400);
+        setTimeout(injectAndStart, 1200);
     };
 
     const handleNavigationStart = () => {
         cancelTranscriptAttempt("youtube-navigation");
+        clearInitialPauseTimers();
+        userAllowedPlaybackVideoId = "";
+        userPlayIntentUntil = 0;
+        automaticSummaryVideoId = "";
         const button = document.getElementById(WATCH_BUTTON_ID);
         if (button) button.remove();
+        window.setTimeout(scheduleInitialPause, 0);
+    };
+
+    const handleNavigationReady = () => {
+        injectWatchButtonWithRetries();
+        scheduleInitialPause();
     };
 
     injectWatchButtonWithRetries();
+    scheduleInitialPause();
     // yt-navigate-finish 時点では URL と ytd-watch-flexy の video-id がずれることがある。
     // page-data-updated でも再確認し、両者が一致した場合だけボタンを注入する。
     window.addEventListener("yt-navigate-start", handleNavigationStart);
-    window.addEventListener("yt-navigate-finish", injectWatchButtonWithRetries);
-    window.addEventListener("yt-page-data-updated", injectWatchButtonWithRetries);
+    window.addEventListener("yt-navigate-finish", handleNavigationReady);
+    window.addEventListener("yt-page-data-updated", handleNavigationReady);
     window.addEventListener("popstate", () => {
         handleNavigationStart();
-        injectWatchButtonWithRetries();
+        handleNavigationReady();
     });
 }
+
+installPlaybackListeners();
 
 if (document.body) {
     start();

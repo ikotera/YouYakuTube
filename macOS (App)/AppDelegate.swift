@@ -1,19 +1,11 @@
-//
-//  AppDelegate.swift
-//  macOS (App)
-//
-//  Created by ikotera on 7/15/26.
-//
+// macOS コンテナアプリの終了条件を定義する。
 
 import Cocoa
 
 @main
 class AppDelegate: NSObject, NSApplicationDelegate {
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Override point for customization after application launch.
-    }
-
+    // 案内ウインドウを閉じたら、バックグラウンドに残さずアプリも終了する。
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return true
     }

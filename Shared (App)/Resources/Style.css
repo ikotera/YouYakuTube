@@ -1,3 +1,4 @@
+/* コンテナアプリは機能拡張の有効化方法だけを案内する、単一画面の UI。 */
 * {
     -webkit-user-select: none;
     -webkit-user-drag: none;
@@ -37,10 +38,6 @@ body.platform-ios .platform-mac {
 }
 
 body.platform-mac .platform-ios {
-    display: none;
-}
-
-body.platform-ios .platform-mac {
     display: none;
 }
 

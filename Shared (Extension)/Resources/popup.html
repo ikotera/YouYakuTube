@@ -6,85 +6,82 @@
     <script type="module" src="popup.js"></script>
 </head>
 <body>
-    <h1>YouYakuTube 設定</h1>
-    <p id="version-note" class="version-note">読み込み中...</p>
-    <p id="debug-note" class="version-note">diagnostics pending...</p>
-
-    <!-- 検証(ベンチマーク)機能は無効化（②字幕要約に集中するため）。復帰時はこのコメントと popup.js の配線を戻す。
-    <section>
-        <h2>要約方式の時間計測</h2>
-        <input type="text" id="benchmark-url" placeholder="https://www.youtube.com/watch?v=...">
-        <div class="benchmark-buttons">
-            <button id="benchmark-interactions-url">Interactions + URL</button>
-            <button id="benchmark-interactions-caption">Interactions + 字幕</button>
-            <button id="benchmark-generate-caption">generateContent + 字幕</button>
+    <header class="popup-header">
+        <div class="title-block">
+            <h1>YouYakuTube</h1>
+            <p id="version-note" class="version-note">v1.0.1</p>
+            <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
-        <p id="benchmark-status" class="status"></p>
-        <pre id="benchmark-timing" class="debug-details benchmark-details">未実行</pre>
-        <pre id="benchmark-result" class="debug-details benchmark-result">要約結果はここに表示されます。</pre>
-    </section>
-    -->
-
-    <section>
-        <h2>診断</h2>
-        <pre id="debug-details" class="debug-details">読み込み中...</pre>
-    </section>
-
-    <section>
-        <h2>ログ</h2>
-        <div class="row">
-            <button id="refresh-logs">更新</button>
-            <button id="copy-logs">コピー</button>
-            <button id="clear-logs">削除</button>
+        <div class="header-actions">
+            <button id="save-settings" class="primary">設定を保存</button>
+            <span id="saved-note" class="status"></span>
         </div>
-        <pre id="log-details" class="debug-details log-details">読み込み中...</pre>
-        <p id="log-path" class="muted">ログパス: 取得中...</p>
-    </section>
+    </header>
 
-    <section>
-        <h2>Gemini API キー <span id="key-status" class="status"></span></h2>
-        <input type="password" id="api-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
-        <div class="row">
-            <button id="save-key" class="primary">キーを保存</button>
-            <button id="delete-key">削除</button>
-        </div>
-        <p class="muted">キーは端末の Keychain に保存され、Web ページや要約結果には出力されません。</p>
-        <p class="muted"><a id="ai-studio-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">API キーの取得・利用量の確認（Google AI Studio）</a></p>
-    </section>
+    <main>
+        <section>
+            <h2>詳細</h2>
+            <label class="checkbox"><input type="checkbox" id="auto-summarize-on-watch-open"> 動画ページを開いたら自動的に要約する</label>
+            <label class="checkbox"><input type="checkbox" id="pause-on-watch-open"> 動画の自動再生をしない</label>
+            <label class="checkbox"><input type="checkbox" id="debug-mode"> デバッグモード</label>
+        </section>
 
-    <section>
-        <h2>モデル</h2>
-        <input type="text" id="model" placeholder="gemini-3.1-flash-lite">
-        <p class="muted">既定: Gemini 3.1 Flash Lite（無料枠 15 RPM に対して5秒間隔で送信）。</p>
-    </section>
+        <section>
+            <h2>要約プロンプト</h2>
+            <textarea id="prompt" rows="5" placeholder="空欄の場合は既定の要約プロンプトを使用します。"></textarea>
+            <div class="row">
+                <button id="reset-prompt">既定に戻す</button>
+            </div>
+        </section>
 
-    <section>
-        <h2>要約プロンプト</h2>
-        <textarea id="prompt" rows="4" placeholder="（既定のプロンプトを使用）"></textarea>
-        <div class="row">
-            <button id="reset-prompt">既定に戻す</button>
-        </div>
-    </section>
+        <section>
+            <h2>詳細要約プロンプト</h2>
+            <textarea id="detail-prompt" rows="6" placeholder="空欄の場合は既定の詳細要約プロンプトを使用します。"></textarea>
+            <div class="row">
+                <button id="reset-detail-prompt">既定に戻す</button>
+            </div>
+        </section>
 
-    <section>
-        <h2>キャッシュ</h2>
-        <label class="checkbox"><input type="checkbox" id="cache-enabled"> 端末内キャッシュを有効にする（24時間）</label>
-        <div class="row">
-            <button id="clear-cache">キャッシュを削除</button>
-        </div>
-    </section>
+        <section>
+            <h2>モデル</h2>
+            <input type="text" id="model" placeholder="gemini-3.1-flash-lite">
+            <p class="muted">要約に使用する Gemini モデルを指定します。</p>
+        </section>
 
-    <section>
-        <h2>YouTube 表示</h2>
-        <label class="checkbox"><input type="checkbox" id="auto-open-youtube-gemini"> 動画ページで Gemini パネルを自動表示する</label>
-        <label class="checkbox"><input type="checkbox" id="auto-click-youtube-gemini-summary"> Gemini パネルの「動画を要約して」を自動実行する</label>
-        <label class="checkbox"><input type="checkbox" id="pause-on-watch-open"> 動画ページを開いたら自動再生を止める</label>
-        <p class="muted">YouTube 側の表示変更により、自動表示は効かなくなる場合があります。</p>
-    </section>
+        <section>
+            <h2>キャッシュ</h2>
+            <label class="checkbox"><input type="checkbox" id="cache-enabled"> 端末内キャッシュを有効にする（24時間）</label>
+            <div class="row">
+                <button id="clear-cache">キャッシュを削除</button>
+            </div>
+        </section>
 
-    <div class="row save-bar">
-        <button id="save-settings" class="primary">設定を保存</button>
-        <span id="saved-note" class="status"></span>
-    </div>
+        <section class="debug-only">
+            <h2>APIキー <span id="key-status" class="status"></span></h2>
+            <input type="password" id="api-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
+            <div class="row">
+                <button id="save-key" class="primary">キーを保存</button>
+                <button id="delete-key">削除</button>
+            </div>
+            <p class="muted">キーは端末のKeychainに保存され、Webページや要約結果には出力されません。</p>
+            <p class="muted"><a id="ai-studio-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studioを開く</a></p>
+        </section>
+
+        <section class="debug-only">
+            <h2>ログ</h2>
+            <div class="row">
+                <button id="refresh-logs">更新</button>
+                <button id="copy-logs">コピー</button>
+                <button id="clear-logs">削除</button>
+            </div>
+            <pre id="log-details" class="debug-details log-details">読み込み中...</pre>
+            <p id="log-path" class="muted">ログパス: 取得中...</p>
+        </section>
+
+        <section class="debug-only">
+            <h2>診断</h2>
+            <pre id="debug-details" class="debug-details">読み込み中...</pre>
+        </section>
+    </main>
 </body>
 </html>

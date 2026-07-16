@@ -1,3 +1,5 @@
+// Swift から渡されたプラットフォームと有効状態を CSS クラスへ変換する。
+// 文言は macOS 13 以降の「設定」と、それ以前の「環境設定」で切り替える。
 function show(platform, enabled, useSettingsInsteadOfPreferences) {
     document.body.classList.add(`platform-${platform}`);
 
@@ -18,6 +20,7 @@ function show(platform, enabled, useSettingsInsteadOfPreferences) {
 }
 
 function openPreferences() {
+    // WKScriptMessageHandler を介してネイティブの Safari 設定 API を呼ぶ。
     webkit.messageHandlers.controller.postMessage("open-preferences");
 }
 
