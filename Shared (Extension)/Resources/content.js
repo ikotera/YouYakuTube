@@ -4,7 +4,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260717-ios-viewport-v2";
+const DEV_BUILD = "dev-20260717-ios-ad-transcript-v3";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -12,6 +12,8 @@ const TRANSCRIPT_BUTTON_WAIT_MS = 2500;
 const TRANSCRIPT_CONTENT_WAIT_MS = 12000;
 const TRANSCRIPT_MIN_OBSERVE_MS = 1200;
 const TRANSCRIPT_STABLE_MS = 800;
+const MAIN_VIDEO_STABLE_MS = 800;
+const AD_WAIT_TIMEOUT_MS = 180000;
 const isMobile = location.hostname === "m.youtube.com";
 const isIOSDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -28,10 +30,12 @@ const initialPauseTimers = new Set();
 let cachedPageSettings = null;
 let transcriptAttemptGeneration = 0;
 let activeTranscriptAttempt = null;
+const transcriptCacheByVideoId = new Map();
 let automaticSummaryVideoId = "";
 let lastMobilePageProbeKey = "";
 let panelAnchorButton = null;
 let panelViewportFrame = 0;
+let postAdPauseTimer = 0;
 
 // ---- 動画情報と設定 -----------------------------------------------------------
 
@@ -601,6 +605,120 @@ function transcriptRouteFailure(expectedVideoId) {
     return "";
 }
 
+// 広告再生中は <video> の duration と player の video_id が広告側へ切り替わる。
+// この状態で文字起こしボタンを押すと、YouTube が非表示の空パネルを残し、
+// 広告終了後も programmatic click を受け付けなくなることがある。
+function youtubePlaybackState(expectedVideoId) {
+    const player = document.querySelector("#movie_player, .html5-video-player");
+    let playerVideoId = "";
+    try {
+        const data = player && typeof player.getVideoData === "function"
+            ? player.getVideoData()
+            : null;
+        playerVideoId = String(data && (data.video_id || data.videoId) || "");
+    } catch (_) {}
+    const classList = player && player.classList;
+    const adClassActive = !!(classList && (
+        classList.contains("ad-showing") || classList.contains("ad-interrupting")
+    ));
+    const playerVideoMismatch = !!(
+        expectedVideoId && playerVideoId && playerVideoId !== expectedVideoId
+    );
+    const video = document.querySelector("video");
+    return {
+        adActive: adClassActive || playerVideoMismatch,
+        adClassActive,
+        playerVideoId,
+        playerVideoMismatch,
+        videoReadyState: video ? video.readyState : 0,
+        durationSeconds: video && Number.isFinite(video.duration) && video.duration > 0
+            ? Math.round(video.duration)
+            : null,
+    };
+}
+
+// 通常動画では短い安定確認だけを行い、広告中は広告終了と本編への切替を待つ。
+// SPA 遷移時は AbortSignal により即座に終了する。
+function waitForStableMainVideo(expectedVideoId, signal, onPhase) {
+    return new Promise((resolve) => {
+        const startedAt = Date.now();
+        let stableSince = 0;
+        let sawAdvertisement = false;
+        let phaseNotified = false;
+        let interval = 0;
+        let timeout = 0;
+        let settled = false;
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            window.clearInterval(interval);
+            window.clearTimeout(timeout);
+            signal.removeEventListener("abort", onAbort);
+            resolve(result);
+        };
+        const onAbort = () => finish({ ok: false, reason: "navigation-changed", sawAdvertisement });
+        const evaluate = () => {
+            if (signal.aborted) return onAbort();
+            const routeFailure = transcriptRouteFailure(expectedVideoId);
+            if (routeFailure && routeFailure !== "watch-page-not-ready") {
+                return finish({ ok: false, reason: routeFailure, sawAdvertisement });
+            }
+            const state = youtubePlaybackState(expectedVideoId);
+            if (state.adActive || routeFailure === "watch-page-not-ready" || state.videoReadyState < 1) {
+                stableSince = 0;
+                if (state.adActive) {
+                    sawAdvertisement = true;
+                    if (!phaseNotified) {
+                        phaseNotified = true;
+                        if (onPhase) onPhase("waiting-for-ad", state);
+                    }
+                }
+                return;
+            }
+            if (!stableSince) stableSince = Date.now();
+            if (Date.now() - stableSince >= MAIN_VIDEO_STABLE_MS) {
+                if (phaseNotified && onPhase) onPhase("main-video-ready", state);
+                finish({
+                    ok: true,
+                    sawAdvertisement,
+                    waitedMs: Date.now() - startedAt,
+                    state,
+                });
+            }
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        interval = window.setInterval(evaluate, 150);
+        timeout = window.setTimeout(() => finish({
+            ok: false,
+            reason: "ad-wait-timeout",
+            sawAdvertisement,
+            waitedMs: Date.now() - startedAt,
+            state: youtubePlaybackState(expectedVideoId),
+        }), AD_WAIT_TIMEOUT_MS);
+        evaluate();
+    });
+}
+
+function cachedTranscriptForVideo(videoId) {
+    const cached = transcriptCacheByVideoId.get(videoId);
+    if (!cached || !cached.text) return null;
+    const lines = cached.text.split("\n").filter(Boolean);
+    const quality = transcriptQuality(lines);
+    return quality.complete ? { ...cached, lines, quality } : null;
+}
+
+function rememberTranscript(videoId, result) {
+    if (!videoId || !result || !result.ok || !result.text) return;
+    transcriptCacheByVideoId.delete(videoId);
+    transcriptCacheByVideoId.set(videoId, {
+        text: result.text,
+        lineCount: result.lineCount || result.text.split("\n").filter(Boolean).length,
+    });
+    while (transcriptCacheByVideoId.size > 5) {
+        transcriptCacheByVideoId.delete(transcriptCacheByVideoId.keys().next().value);
+    }
+}
+
 function waitForDomCondition(check, timeoutMs, signal) {
     return new Promise((resolve) => {
         let settled = false;
@@ -784,7 +902,7 @@ function waitForTranscriptResult(expectedVideoId, timeoutMs, signal, attempts) {
     });
 }
 
-async function runTranscriptAttempt(expectedVideoId, generation, signal) {
+async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase) {
     const attempts = [];
     const startedScrollY = window.scrollY;
 
@@ -805,6 +923,39 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal) {
             attempts,
             scrollDelta: window.scrollY - startedScrollY,
             pageProbe: routeFailure === "unsupported-mobile-dom" ? mobilePageProbe() : null,
+        };
+    }
+
+    const playbackReady = await waitForStableMainVideo(expectedVideoId, signal, onPhase);
+    if (!playbackReady.ok || signal.aborted || generation !== transcriptAttemptGeneration) {
+        return {
+            ok: false,
+            reason: playbackReady.reason || "navigation-changed",
+            attempts,
+            scrollDelta: window.scrollY - startedScrollY,
+            playbackState: playbackReady.state || youtubePlaybackState(expectedVideoId),
+        };
+    }
+    if (playbackReady.sawAdvertisement) {
+        attempts.push({
+            action: "wait-for-ad-end",
+            waitedMs: playbackReady.waitedMs,
+            playerVideoId: playbackReady.state && playbackReady.state.playerVideoId || "",
+        });
+        // pauseOnWatchOpen は広告ではなく本編へ適用する。
+        await enforceInitialPause(expectedVideoId);
+    }
+
+    const cached = cachedTranscriptForVideo(expectedVideoId);
+    if (cached) {
+        return {
+            ok: true,
+            text: cached.text,
+            lineCount: cached.lineCount,
+            source: "transcript-memory-cache",
+            attempts,
+            quality: cached.quality,
+            scrollDelta: window.scrollY - startedScrollY,
         };
     }
 
@@ -874,14 +1025,18 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal) {
 }
 
 // 同じ動画の同時要求は共有し、SPA 遷移または別動画の要求で即座に中断する。
-function fetchTranscriptFromPageDom(expectedVideoId = currentWatchVideoId() || "") {
+function fetchTranscriptFromPageDom(expectedVideoId = currentWatchVideoId() || "", onPhase = null) {
     if (activeTranscriptAttempt && activeTranscriptAttempt.videoId === expectedVideoId) {
         return activeTranscriptAttempt.promise;
     }
     cancelTranscriptAttempt("superseded");
     const generation = transcriptAttemptGeneration;
     const controller = new AbortController();
-    const promise = runTranscriptAttempt(expectedVideoId, generation, controller.signal)
+    const promise = runTranscriptAttempt(expectedVideoId, generation, controller.signal, onPhase)
+        .then((result) => {
+            if (currentWatchVideoId() === expectedVideoId) rememberTranscript(expectedVideoId, result);
+            return result;
+        })
         .finally(() => {
             if (activeTranscriptAttempt && activeTranscriptAttempt.generation === generation) {
                 activeTranscriptAttempt = null;
@@ -981,8 +1136,14 @@ async function requestSummary(button, videoId) {
     // watch ページ上ではこの content script 自身が文字起こしを取得し payload に載せる。
     let response;
     try {
-        const dom = await fetchTranscriptFromPageDom(videoId);
-        logEvent("inline-transcript", { videoId, ok: !!(dom && dom.ok), lineCount: (dom && dom.lineCount) || 0, reason: (dom && dom.reason) || "", source: (dom && dom.source) || "", quality: (dom && dom.quality) || null, segmentCount: (dom && dom.segmentCount) || 0, scrollDelta: (dom && dom.scrollDelta) || 0, engagementPanels: (dom && dom.engagementPanels) || [], attempts: (dom && dom.attempts) || [], panelProbe: (dom && dom.panelProbe) || null, pageProbe: (dom && dom.pageProbe) || null });
+        const dom = await fetchTranscriptFromPageDom(videoId, (phase, playbackState) => {
+            if (currentWatchVideoId() !== videoId) return;
+            const task = phase === "waiting-for-ad" ? "広告終了待ち" : "字幕取得中";
+            setSummaryButtonTask(button, task);
+            showPanelLoading(ctx, task);
+            logEvent("transcript-phase", { videoId, phase, playbackState });
+        });
+        logEvent("inline-transcript", { videoId, ok: !!(dom && dom.ok), lineCount: (dom && dom.lineCount) || 0, reason: (dom && dom.reason) || "", source: (dom && dom.source) || "", quality: (dom && dom.quality) || null, segmentCount: (dom && dom.segmentCount) || 0, scrollDelta: (dom && dom.scrollDelta) || 0, engagementPanels: (dom && dom.engagementPanels) || [], attempts: (dom && dom.attempts) || [], panelProbe: (dom && dom.panelProbe) || null, pageProbe: (dom && dom.pageProbe) || null, playbackState: (dom && dom.playbackState) || null });
         if (!dom || !dom.ok || !dom.text) {
             response = {
                 ok: false,
@@ -1352,8 +1513,11 @@ function renderErrorHtml(kind, response) {
         case "caption-unavailable": {
             const reason = response && response.captionStatus && response.captionStatus.reason;
             const partial = reason === "transcript-partial-timeout" || reason === "transcript-segments-unparsed";
+            const adTimeout = reason === "ad-wait-timeout";
             return `<p class="youyaku-error">要約に必要な字幕を取得できませんでした。</p>
-                    <p class="youyaku-muted">${partial
+                    <p class="youyaku-muted">${adTimeout
+                        ? "広告または本編の開始を3分間待ちました。ページを再読み込みして再試行してください。"
+                        : partial
                         ? "文字起こしパネルは見つかりましたが、完全な字幕として読み取れませんでした。ページを再読み込みして再試行してください。"
                         : "YouTube の文字起こしが利用できる動画で、ページを再読み込みして再試行してください。"}</p>`;
         }
@@ -1410,7 +1574,13 @@ async function requestSummaryRefresh(ctx, opts = {}) {
     try {
         if (!ctx.transcript) {
             setSummaryButtonTask(button, "字幕取得中");
-            const dom = await fetchTranscriptFromPageDom(ctx.videoId);
+            const dom = await fetchTranscriptFromPageDom(ctx.videoId, (phase, playbackState) => {
+                if (currentWatchVideoId() !== ctx.videoId) return;
+                const task = phase === "waiting-for-ad" ? "広告終了待ち" : "字幕取得中";
+                setSummaryButtonTask(button, task);
+                showPanelLoading(ctx, task);
+                logEvent("transcript-phase", { videoId: ctx.videoId, phase, playbackState });
+            });
             if (!dom || !dom.ok || !dom.text) {
                 response = {
                     ok: false,
@@ -1512,6 +1682,8 @@ function markUserPlaybackIntent(event) {
 function clearInitialPauseTimers() {
     for (const timer of initialPauseTimers) window.clearTimeout(timer);
     initialPauseTimers.clear();
+    if (postAdPauseTimer) window.clearTimeout(postAdPauseTimer);
+    postAdPauseTimer = 0;
     scheduledPauseVideoId = "";
 }
 
@@ -1520,6 +1692,17 @@ async function enforceInitialPause(videoId = currentWatchVideoId()) {
     if (userAllowedPlaybackVideoId === videoId || userRecentlyRequestedPlayback(videoId)) return;
     const settings = await loadPageSettings();
     if (!settings.pauseOnWatchOpen) return;
+    if (youtubePlaybackState(videoId).adActive) {
+        // 広告を止めると自動要約も永続待機になるため、広告は再生させたまま
+        // 本編へ切り替わった時点で一度だけ停止する。
+        if (!postAdPauseTimer) {
+            postAdPauseTimer = window.setTimeout(() => {
+                postAdPauseTimer = 0;
+                enforceInitialPause(videoId);
+            }, 500);
+        }
+        return;
+    }
     if (pauseCurrentVideo()) {
         logEvent("initial-autoplay-paused", { videoId });
     }
