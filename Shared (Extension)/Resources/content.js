@@ -4,7 +4,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260717-ios-probe-v1";
+const DEV_BUILD = "dev-20260717-ios-viewport-v2";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -13,6 +13,8 @@ const TRANSCRIPT_CONTENT_WAIT_MS = 12000;
 const TRANSCRIPT_MIN_OBSERVE_MS = 1200;
 const TRANSCRIPT_STABLE_MS = 800;
 const isMobile = location.hostname === "m.youtube.com";
+const isIOSDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const PAGE_DEFAULTS = {
     autoSummarizeOnWatchOpen: true,
     pauseOnWatchOpen: true,
@@ -28,6 +30,8 @@ let transcriptAttemptGeneration = 0;
 let activeTranscriptAttempt = null;
 let automaticSummaryVideoId = "";
 let lastMobilePageProbeKey = "";
+let panelAnchorButton = null;
+let panelViewportFrame = 0;
 
 // ---- 動画情報と設定 -----------------------------------------------------------
 
@@ -116,16 +120,10 @@ function injectStyles() {
     color-scheme: light dark;
 }
 #${PANEL_ID}.is-sheet {
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 0;
-    width: 100vw;
-    max-width: 100vw;
-    border-radius: 14px 14px 0 0;
-    height: min(90vh, 840px);
-    height: min(90dvh, 840px);
-    max-height: calc(100vh - env(safe-area-inset-top));
-    max-height: calc(100dvh - env(safe-area-inset-top));
+    bottom: auto;
+    width: min(760px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    border-radius: 14px;
 }
 #${PANEL_ID} .youyaku-header {
     position: relative;
@@ -167,7 +165,10 @@ function injectStyles() {
 #${PANEL_ID}.is-sheet .youyaku-body {
     padding-left: max(18px, env(safe-area-inset-left));
     padding-right: max(18px, env(safe-area-inset-right));
-    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    padding-bottom: max(32px, calc(env(safe-area-inset-bottom) + 18px));
+    scroll-padding-bottom: max(32px, calc(env(safe-area-inset-bottom) + 18px));
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
 }
 #${PANEL_ID}.is-sheet .youyaku-header button {
     min-height: 44px;
@@ -1057,15 +1058,51 @@ function ensurePanel() {
         if (!Number.isFinite(seconds) || seconds < 0 || !videoId) return;
         playVideoAtTimestamp(videoId, seconds);
     });
+
+    const scheduleViewportSync = () => {
+        if (panel.style.display === "none") return;
+        if (panelViewportFrame) cancelAnimationFrame(panelViewportFrame);
+        panelViewportFrame = requestAnimationFrame(() => {
+            panelViewportFrame = 0;
+            positionPanel(panel, panelAnchorButton);
+        });
+    };
+    window.addEventListener("resize", scheduleViewportSync, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleViewportSync, { passive: true });
+        window.visualViewport.addEventListener("scroll", scheduleViewportSync, { passive: true });
+    }
     return panel;
 }
 
 function positionPanel(panel, button) {
-    if (isMobile) {
+    panelAnchorButton = button || panelAnchorButton;
+    if (isMobile || isIOSDevice) {
+        const viewport = window.visualViewport;
+        const viewportLeft = viewport ? viewport.offsetLeft : 0;
+        const viewportTop = viewport ? viewport.offsetTop : 0;
+        const viewportWidth = viewport ? viewport.width : document.documentElement.clientWidth;
+        const viewportHeight = viewport ? viewport.height : document.documentElement.clientHeight;
+        const edge = 8;
+        const width = Math.min(760, Math.max(1, viewportWidth - edge * 2));
+        const height = Math.min(840, Math.max(1, viewportHeight - edge * 2));
+
         panel.classList.add("is-sheet");
+        panel.style.left = `${Math.round(viewportLeft + viewportWidth / 2)}px`;
+        panel.style.top = `${Math.round(viewportTop + edge)}px`;
+        panel.style.bottom = "auto";
+        panel.style.width = `${Math.round(width)}px`;
+        panel.style.height = `${Math.round(height)}px`;
+        panel.style.maxHeight = `${Math.round(height)}px`;
+        panel.style.transform = "translateX(-50%)";
         return;
     }
     panel.classList.remove("is-sheet");
+    panel.style.bottom = "";
+    panel.style.width = "";
+    panel.style.height = "";
+    panel.style.maxHeight = "";
+    panel.style.transform = "";
     const rect = button && button.isConnected
         ? button.getBoundingClientRect()
         : { left: 12, right: 772, top: 12, bottom: 48 };
@@ -1076,6 +1113,45 @@ function positionPanel(panel, button) {
     let top = Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panelHeight - 12));
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
+}
+
+function logPanelGeometry(panel, reason) {
+    if (!debugModeEnabled()) return;
+    requestAnimationFrame(() => {
+        if (!panel || panel.style.display === "none") return;
+        const body = panel.querySelector(".youyaku-body");
+        const rect = panel.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        logEvent("summary-panel-geometry", {
+            reason,
+            isMobile,
+            isIOSDevice,
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            documentClientWidth: document.documentElement.clientWidth,
+            documentClientHeight: document.documentElement.clientHeight,
+            visualViewport: viewport ? {
+                width: Math.round(viewport.width),
+                height: Math.round(viewport.height),
+                offsetLeft: Math.round(viewport.offsetLeft),
+                offsetTop: Math.round(viewport.offsetTop),
+                scale: viewport.scale,
+            } : null,
+            panel: {
+                left: Math.round(rect.left),
+                top: Math.round(rect.top),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+                bottom: Math.round(rect.bottom),
+            },
+            body: body ? {
+                clientHeight: body.clientHeight,
+                scrollHeight: body.scrollHeight,
+                scrollTop: Math.round(body.scrollTop),
+                remainingScroll: Math.max(0, Math.round(body.scrollHeight - body.scrollTop - body.clientHeight)),
+            } : null,
+        });
+    });
 }
 
 function escapeHtml(s) {
@@ -1213,6 +1289,7 @@ function showPanelLoading(ctx, taskName) {
         <div class="youyaku-body"><p class="youyaku-muted">${escapeHtml(taskName)}…</p></div>
     `;
     attachPanelActions(panel, ctx, "", { loading: true });
+    logPanelGeometry(panel, "loading");
 }
 
 function showPanel(response, ctx) {
@@ -1252,6 +1329,7 @@ function showPanel(response, ctx) {
     ctx.currentResponse = response;
     ctx.currentPlainForCopy = plainForCopy;
     attachPanelActions(panel, ctx, plainForCopy);
+    logPanelGeometry(panel, "result");
 }
 
 function renderErrorHtml(kind, response) {

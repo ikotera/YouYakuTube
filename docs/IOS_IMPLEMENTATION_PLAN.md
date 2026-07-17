@@ -33,6 +33,7 @@ iOS 版で新しい要約方式を作るのではなく、次の共有資産を�
 - `scripts/ios-simulator.sh` で Simulator の build・install・launch を反復できる。
 - debug mode 時に `m.youtube.com` の構造だけを記録する `mobile-page-probe` を追加済みである。
 - iPhone Simulator のデスクトップサイト表示で、字幕取得、KeychainからのAPIキー読込、Gemini要約、タイムスタンプ付きパネル表示まで成功している。
+- 初回表示ではデスクトップサイト経路のパネルがSafari下部ツールバーの背後まで伸び、結語の末尾が隠れる問題を確認した。iOS端末では字幕DOMの種別とは独立して `visualViewport` の実測範囲へパネルを配置する。
 
 ### 未対応・未検証
 

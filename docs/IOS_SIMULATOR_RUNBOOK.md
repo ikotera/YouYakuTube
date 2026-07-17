@@ -81,6 +81,10 @@ Mac の Safari で `Develop` メニューを有効にする。
 - `window.scrollY`
 - `visualViewport`
 - Console の YouYakuTube エラー
+- `summary-panel-geometry` の `visualViewport` と `panel.bottom`
+- `panel.bottom <= visualViewport.offsetTop + visualViewport.height` を満たすこと
+- 最下端で `body.remainingScroll` が `0` になること
+- 本文を最下端までスクロールし、結語の末尾と下余白がSafari下部ツールバーより上に表示されること
 
 ## 5. mobile DOM probe
 
