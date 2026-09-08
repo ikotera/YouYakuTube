@@ -1,0 +1,162 @@
+// 実際の content.js を Chromium に読み込み、メディア操作とレイアウトを回帰確認する。
+// 設定・字幕をfixtureで準備し、ネイティブ通信を差し替える。Gemini呼び出しや本物の設定変更は発生しない。
+// 実行: node tools/test-playback-browser.js（agent-browser が必要）
+"use strict";
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const resources = path.join(__dirname, "../Shared (Extension)/Resources");
+const session = `youyaku-regression-${process.pid}`;
+const mock = `
+window.testSettings = {autoSummarizeOnWatchOpen:false,pauseOnWatchOpen:true,defaultPlaybackSpeed:1.5,splitPlayerView:true,wheelPlaybackControls:true};
+window.testListeners = []; window.testRequests = [];
+window.browser = {
+ storage:{local:{get:async keys=>{if(window.testLogStall && keys==='youyaku:logs')return new Promise(()=>{});return {...testSettings}},remove:async()=>{},set:async values=>{
+   Object.assign(testSettings,values);
+   testListeners.forEach(f=>f(Object.fromEntries(Object.entries(values).map(([k,v])=>[k,{newValue:v}])),'local'));
+ }},onChanged:{addListener:f=>testListeners.push(f)}},
+ runtime:{getURL:()=>'',getManifest:()=>({version:'1.0.1'}),sendNativeMessage:async()=>({ok:false}),
+ sendMessage:async request=>{testRequests.push(request);if(window.testBackgroundListener)return window.testBackgroundListener(request,{id:'fixture',frameId:0,tab:{id:1},url:'https://www.youtube.com'+location.pathname+location.search});return {ok:false};}}
+};`;
+const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0} #masthead-container{position:fixed;top:0;height:56px;width:100%}
+ytd-watch-flexy{display:block;margin-top:56px} #columns{display:flex} #primary{width:70%}
+#player,#movie_player{height:360px} #movie_player{background:black} video{height:100%;width:100%}
+#comments{height:2500px} #secondary{width:30%}
+</style><script>${mock}</script><script src="/content.js" defer></script></head><body>
+<div id="masthead-container">YouTube fixture</div><ytd-watch-flexy video-id="abcdefghijk">
+<div id="full-bleed-container"></div><div id="columns"><div id="primary"><div id="primary-inner">
+<div id="player"><div id="movie_player" class="html5-video-player"><video></video><div class="ytp-settings-menu"><input></div></div></div>
+<ytd-watch-metadata><div id="title"><h1>Test video</h1></div></ytd-watch-metadata>
+<div id="comments">Comments<textarea></textarea></div></div></div><div id="secondary">Related videos</div></div>
+</ytd-watch-flexy><iframe hidden src="/background-fixture"></iframe></body></html>`;
+const backgroundFixture = `<!doctype html><script>
+window.browser={storage:parent.browser.storage,runtime:{id:'fixture',onMessage:{addListener:f=>parent.testBackgroundListener=f},
+sendNativeMessage:async request=>{if(request.type!=='summarize')return {ok:true};parent.nativeSummaryCalls=(parent.nativeSummaryCalls||0)+1;await new Promise(r=>setTimeout(r,100));return {ok:true,text:JSON.stringify({summary:'正常に要約できました。',key_points:[{timestamp:'0:00',point:'重要ポイントのテストです。'}],conclusion:'結語のテストです。',source_mode:'youtube-caption'})}}},
+scripting:{executeScript:async ({func,args})=>[{result:parent.eval('('+func.toString()+')(...'+JSON.stringify(args)+')')}]}};
+</script><script src="/background.js"></script>`;
+const server = http.createServer((req, res) => {
+    const name = req.url.split("?")[0];
+    if (name === "/watch") { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end(fixture); return; }
+    if (name === "/background-fixture") {res.setHeader("Content-Type", "text/html; charset=utf-8");res.end(backgroundFixture);return;}
+    if (["/content.js", "/background.js", "/popup.js", "/popup.css", "/popup.html"].includes(name)) {
+        res.setHeader("Content-Type", name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html; charset=utf-8");
+        let text = fs.readFileSync(path.join(resources, name.slice(1)), "utf8");
+        // 修正前の「ログ保存待ち」を戻した負の対照。要約完了テストが失敗することを確認する。
+        if (name === "/background.js" && process.env.TEST_LEGACY_LOG_GATE === "1") {
+            text = text.replace("void storeLocalLog(normalized).catch(() => {});", "await storeLocalLog(normalized);");
+        }
+        if (name === "/popup.html") text = text.replace("<head>", `<head><script>${mock}</script>`);
+        res.end(text); return;
+    }
+    res.writeHead(404); res.end();
+});
+
+function browser(args, input) {
+    return new Promise((resolve, reject) => {
+        const child = spawn("agent-browser", ["--session", session, ...args]);
+        let output = "";
+        child.stdout.on("data", data => output += data);
+        child.stderr.on("data", data => output += data);
+        child.on("error", reject);
+        child.on("close", code => code ? reject(new Error(output)) : resolve(output));
+        child.stdin.end(input);
+    });
+}
+
+async function main() {
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        await browser(["open", `${base}/watch?v=abcdefghijk`]);
+        await browser(["wait", "--fn", "window.testBackgroundListener && document.querySelector('#youyaku-watch-toolbar') && document.querySelector('video').playbackRate === 1.5"]);
+        // 実ウィンドウの寸法変更で半分制限の廃止と、縮小後のコメント復帰を確認する。
+        for (const [width, height, expected] of [[800, 1000, 450], [1200, 1000, 675], [1920, 1000, 944], [1200, 1000, 675]]) {
+            await browser(["set", "viewport", String(width), String(height)]);
+            await browser(["wait", "--fn", `Math.abs(document.querySelector('#movie_player').getBoundingClientRect().height - ${expected}) < 1`]);
+            console.log(await browser(["eval", "--stdin"], `(()=>{
+                const p=document.querySelector('#movie_player').getBoundingClientRect(),c=document.querySelector('#columns').getBoundingClientRect();
+                if(Math.abs(p.bottom-c.top)>1 || Math.abs(c.height-(${height}-56-${expected}))>1)throw new Error('remaining comments height');
+                return 'resize ${width}x${height}: player ${expected}px, comments '+c.height+'px';
+            })()`));
+        }
+        console.log(await browser(["eval", "--stdin"], `
+(async()=>{
+ const passed=[];
+ function check(value,message){if(!value)throw new Error(message);passed.push(message)}
+ const settle=()=>new Promise(r=>setTimeout(r,1000));
+ const v=document.querySelector('video'), p=document.querySelector('#movie_player'), w=document.querySelector('ytd-watch-flexy'), cols=document.querySelector('#columns');
+ p.setVolume=value=>{p.nativeVolume=value;v.volume=value/100;p.dataset.sliderVolume=String(value)};p.mute=()=>{v.muted=true};p.unMute=()=>{v.muted=false};
+ const click=a=>document.querySelector('[data-playback-action="'+a+'"]').click();
+ const wheel=(target,x,y,extra={})=>{const e=new WheelEvent('wheel',{deltaX:x,deltaY:y,bubbles:true,cancelable:true,...extra});target.dispatchEvent(e);return e.defaultPrevented};
+ await settle();
+ check(v.playbackRate===1.5,'default speed');
+ click('speed-up');check(v.playbackRate===1.6,'speed up');
+ click('speed-down');check(v.playbackRate===1.5,'speed down');
+ click('volume-down');check(v.volume===0.99,'volume down');await settle();check(p.nativeVolume===99 && p.dataset.sliderVolume==='99','player state and slider synchronized');
+ click('volume-up');check(v.volume===1,'volume up');
+ for(let i=0;i<30;i++)click('speed-up');check(v.playbackRate===4,'speed ceiling');
+ for(let i=0;i<40;i++)click('speed-down');check(v.playbackRate===0.1,'speed floor');
+ await settle();for(let i=0;i<100;i++)click('volume-down');check(v.volume===0 && v.muted,'volume floor and mute');await settle();check(p.nativeVolume===0,'rapid wheel coalescing retains latest volume');
+ click('volume-up');check(v.volume===0.01 && !v.muted,'unmute from zero');await settle();
+ check(wheel(p,80,0) && v.playbackRate===0.2,'horizontal wheel changes speed');
+ await settle();check(wheel(p,0,-80) && v.volume===0.02,'vertical wheel changes volume');await settle();check(p.nativeVolume===2 && p.dataset.sliderVolume==='2','wheel synchronizes native slider');
+ check(!wheel(document.querySelector('#comments'),0,80),'comments retain scrolling');
+ check(!wheel(p,0,80,{ctrlKey:true}),'pinch zoom untouched');
+ check(!wheel(p.querySelector('input'),0,80),'editable controls untouched');
+ check(v.paused && v.currentTime===0,'controls do not start or seek playback');
+ const top=p.getBoundingClientRect().top;cols.scrollTop=500;
+ check(cols.scrollTop===500 && p.getBoundingClientRect().top===top && scrollY===0,'only lower pane scrolls');
+ check(p.getBoundingClientRect().height > (innerHeight-56)/2,'player can exceed half the viewport');
+ Object.defineProperty(v,'videoWidth',{get:()=>4,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>3,configurable:true});
+ v.dispatchEvent(new Event('loadedmetadata'));check(Math.abs(p.getBoundingClientRect().height-900)<1,'metadata applies intrinsic aspect ratio');
+ Object.defineProperty(v,'videoWidth',{get:()=>16,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>9,configurable:true});
+ v.dispatchEvent(new Event('resize'));check(Math.abs(p.getBoundingClientRect().height-675)<1,'video resize updates aspect ratio');
+ // 本物の content → background → ジョブ取得 → 結果描画まで通す。
+ // 字幕取得済みキャッシュと native 通信だけを fixture で準備する。
+ Object.defineProperty(v,'readyState',{get:()=>4,configurable:true});Object.defineProperty(v,'duration',{get:()=>60,configurable:true});
+ rememberTranscript('abcdefghijk',{ok:true,text:Array.from({length:12},(_,i)=>'['+'0:'+String(i*5).padStart(2,'0')+'] 字幕の重要な説明と具体例を十分な文字数で記述しています。').join('\\n')});
+ window.testLogStall=true;
+ const summaryButton=document.querySelector('#youyaku-watch-button');summaryButton.click();
+ await new Promise(r=>setTimeout(r,3500));
+ check(document.querySelector('#youyaku-panel').textContent.includes('正常に要約できました。') && !summaryButton.disabled,'summary completes despite stalled diagnostic storage');
+ check(nativeSummaryCalls===1,'one native request per summary');
+ const oldSend=browser.runtime.sendMessage,oldSendSummary=sendSummaryMessage;
+ browser.runtime.sendMessage=request=>request.type==='summarize'?new Promise(()=>{}):oldSend(request);
+ sendSummaryMessage=message=>oldSendSummary(message,30);
+ await requestSummaryRefresh({button:summaryButton,videoId:'abcdefghijk',transcript:'[0:00] 字幕',compressionRatio:5});
+ check(!summaryButton.disabled && document.querySelector('#youyaku-panel').textContent.includes('応答がありません'),'stalled messaging releases button and shows error');
+ browser.runtime.sendMessage=request=>request.type==='summarize'?Promise.resolve({ok:false,errorKind:'pending',jobId:'stalled'}):request.type==='getSummaryJob'?new Promise(()=>{}):oldSend(request);
+ await requestSummaryRefresh({button:summaryButton,videoId:'abcdefghijk',transcript:'[0:00] 字幕',compressionRatio:5});
+ check(!summaryButton.disabled && document.querySelector('#youyaku-panel').textContent.includes('応答がありません'),'stalled job polling also releases button');
+ browser.runtime.sendMessage=oldSend;sendSummaryMessage=oldSendSummary;window.testLogStall=false;
+ document.querySelector('#youyaku-panel').style.display='none';testRequests.length=0;
+ w.setAttribute('fullscreen','');await settle();check(!document.documentElement.classList.contains('youyaku-split-view'),'fullscreen suspends split');
+ w.removeAttribute('fullscreen');await settle();check(document.documentElement.classList.contains('youyaku-split-view'),'fullscreen exit restores split');
+ document.querySelector('.youyaku-split-toggle').click();await settle();check(!testSettings.splitPlayerView && !document.documentElement.classList.contains('youyaku-split-view'),'split toggle persists');
+ await browser.storage.local.set({splitPlayerView:true,defaultPlaybackSpeed:2,wheelPlaybackControls:false});await settle();
+ check(v.playbackRate===2 && document.documentElement.classList.contains('youyaku-split-view'),'settings update active video');
+ check(!wheel(p,80,0),'wheel can be disabled');
+ p.classList.add('ad-showing');await settle();const before=v.playbackRate;click('speed-up');check(v.playbackRate===before,'ads block speed buttons');
+ v.playbackRate=1;p.classList.remove('ad-showing');await settle();check(v.playbackRate===2,'speed restored after ad');
+ window.dispatchEvent(new Event('yt-navigate-start'));history.pushState({},'', '/watch?v=lmnopqrstuv');w.setAttribute('video-id','lmnopqrstuv');window.dispatchEvent(new Event('yt-navigate-finish'));await settle();
+ check(document.querySelectorAll('#youyaku-watch-toolbar').length===1 && v.playbackRate===2,'SPA video reuse and no duplicate toolbar');
+ window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));await settle();
+ check(document.querySelectorAll('#youyaku-watch-toolbar').length===1 && document.documentElement.classList.contains('youyaku-split-view'),'page cache restore recreates controls');
+ const replacement=document.createElement('video');v.replaceWith(replacement);await settle();check(replacement.playbackRate===2,'replacement video receives default');
+ window.dispatchEvent(new Event('yt-navigate-start'));history.pushState({},'', '/');window.dispatchEvent(new Event('yt-navigate-finish'));await settle();
+ check(!document.querySelector('#youyaku-watch-toolbar') && !document.documentElement.classList.contains('youyaku-split-view'),'leaving watch restores page');
+ check(!testRequests.some(r=>r.type==='summarize' || r.type==='startSummaryJob'),'no summary request from playback controls');
+ return {passed};
+})()`));
+        await browser(["open", `${base}/popup.html`]);
+        await browser(["wait", "--fn", "document.querySelector('#default-playback-speed').value === '1.5'"]);
+        console.log(await browser(["eval", "--stdin"], `
+(async()=>{document.querySelector('#default-playback-speed').value='2.3';document.querySelector('#split-player-view').checked=false;document.querySelector('#save-settings').click();await new Promise(r=>setTimeout(r,100));if(testSettings.defaultPlaybackSpeed!==2.3 || testSettings.splitPlayerView!==false)throw new Error('popup persistence');return 'popup persistence: ok'})()`));
+    } finally {
+        await browser(["close"]).catch(() => {});
+        server.close();
+    }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

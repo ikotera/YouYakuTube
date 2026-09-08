@@ -302,7 +302,12 @@ struct GeminiClient {
                 "parts": [[
                     "text": "\(prompt)\n\n字幕テキスト:\n\(transcript)"
                 ]]
-            ]]
+            ]],
+            // 表示側は summary/key_points/conclusion を JSON として読むため、
+            // プロンプトの指示に加え API 側でも JSON 出力を指定する。
+            "generationConfig": [
+                "responseMimeType": "application/json",
+            ],
         ]
     }
 

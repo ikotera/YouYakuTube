@@ -41,5 +41,5 @@
         "default_icon": "images/toolbar-icon.svg"
     },
 
-    "permissions": [ "storage", "nativeMessaging" ]
+    "permissions": [ "storage", "nativeMessaging", "scripting" ]
 }

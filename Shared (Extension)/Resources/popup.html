@@ -27,19 +27,35 @@
         </section>
 
         <section>
-            <h2>要約プロンプト</h2>
-            <textarea id="prompt" rows="5" placeholder="空欄の場合は既定の要約プロンプトを使用します。"></textarea>
-            <div class="row">
-                <button id="reset-prompt">既定に戻す</button>
+            <h2>動画の再生（デスクトップ）</h2>
+            <label for="default-playback-speed">デフォルトの再生速度</label>
+            <div class="number-row">
+                <input type="number" id="default-playback-speed" min="0.1" max="4" step="0.1" inputmode="decimal">
+                <span>倍</span>
             </div>
+            <label class="checkbox"><input type="checkbox" id="wheel-playback-controls"> 動画・操作ボタン上のホイールで速度と音量を変更</label>
+            <p class="muted">横ホイール：右で速度アップ、左でダウン（0.1倍刻み）。縦ホイール：上で音量アップ、下でダウン（1%刻み）。コメント上では通常スクロールします。</p>
+            <label class="checkbox"><input type="checkbox" id="split-player-view"> 動画を上部に固定してコメントをスクロール</label>
+            <p class="muted">全画面表示・小さいウィンドウでは固定を一時解除します。動画横の「動画固定」ボタンでも切り替えられます。</p>
         </section>
 
         <section>
-            <h2>詳細要約プロンプト</h2>
-            <textarea id="detail-prompt" rows="6" placeholder="空欄の場合は既定の詳細要約プロンプトを使用します。"></textarea>
-            <div class="row">
-                <button id="reset-detail-prompt">既定に戻す</button>
+            <h2>要約の圧縮率</h2>
+            <div class="number-row">
+                <input type="number" id="compression-ratio" min="2" max="100" step="1" inputmode="numeric">
+                <span>倍</span>
             </div>
+            <p id="compression-help" class="muted"></p>
+            <p class="muted">3〜5倍: かなり詳しく、8〜12倍: 標準、15〜25倍: 簡潔。30倍以上: 概要中心の目安です。</p>
+        </section>
+
+        <section>
+            <h2>要約プロンプト</h2>
+            <textarea id="prompt" rows="12" spellcheck="true"></textarea>
+            <div class="row">
+                <button id="reset-prompt">既定に戻す</button>
+            </div>
+            <p class="muted">この文面に動画タイトル、字幕文字数、圧縮率から求めた目標文字数、JSON出力形式を自動的に追加して Gemini へ送信します。</p>
         </section>
 
         <section>

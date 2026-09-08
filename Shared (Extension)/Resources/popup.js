@@ -3,19 +3,36 @@
 
 "use strict";
 
-const DEV_BUILD = "popup-20260717-ios-keychain-v3";
+const DEV_BUILD = "popup-20260908-playback-sync-v2";
+const FALLBACK_DEFAULT_PROMPT = [
+    "あなたは動画要約アシスタントです。YouTube の字幕テキストを唯一の内容根拠として、日本語で具体的に要約してください。",
+    "動画全体の主要な概念、論点、根拠、具体例、因果関係を、重複を避けながら幅広く収録してください。",
+    "重要ポイントは短い断片ではなく、その項目だけでも背景、意味、つながりが理解できる説明文にしてください。",
+    "各重要ポイントには、その内容を説明している字幕内の代表的な時刻を必ず付けてください。",
+    "視聴すべき箇所は重要ポイントへ統合し、独立したセクションにしないでください。",
+    "結語は、動画タイトルが示す問いまたはテーマに対する動画の答えを、日本語の1文だけで直接記述してください。",
+].join("\n");
 const DEFAULTS = {
     geminiModel: "gemini-3.1-flash-lite",
     customPrompt: "",
-    customDetailPrompt: "",
+    compressionRatio: 5,
     cacheEnabled: true,
     autoSummarizeOnWatchOpen: true,
     pauseOnWatchOpen: true,
     debugMode: false,
+    defaultPlaybackSpeed: 1,
+    wheelPlaybackControls: true,
+    splitPlayerView: true,
 };
 
 const $ = (id) => document.getElementById(id);
 let debugDataLoaded = false;
+let promptDefaults = {
+    defaultPrompt: FALLBACK_DEFAULT_PROMPT,
+    defaultCompressionRatio: 5,
+    minimumCompressionRatio: 2,
+    maximumCompressionRatio: 100,
+};
 
 // 状態表示の色と文言を同時に更新し、成功・注意の表現を各処理で統一する。
 function setStatus(el, text, kind) {
@@ -47,6 +64,12 @@ function applyDebugMode(enabled) {
 }
 
 async function loadSettings() {
+    try {
+        const response = await browser.runtime.sendMessage({ type: "getSettingsDefaults" });
+        if (response && response.ok) promptDefaults = { ...promptDefaults, ...response };
+    } catch (_) {
+        // background 再起動中でも設定画面を使えるよう、同内容のフォールバックを使う。
+    }
     // 非機密設定は WebExtension 共通の storage.local へ保存する。
     const cfg = { ...DEFAULTS, ...(await browser.storage.local.get(Object.keys(DEFAULTS))) };
     if (cfg.geminiModel === "gemini-3.5-flash") {
@@ -54,25 +77,67 @@ async function loadSettings() {
         await browser.storage.local.set({ geminiModel: cfg.geminiModel });
     }
     $("model").value = cfg.geminiModel;
-    $("prompt").value = cfg.customPrompt;
-    $("detail-prompt").value = cfg.customDetailPrompt;
+    $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
+        ? cfg.customPrompt
+        : promptDefaults.defaultPrompt;
+    $("compression-ratio").min = String(promptDefaults.minimumCompressionRatio);
+    $("compression-ratio").max = String(promptDefaults.maximumCompressionRatio);
+    $("compression-ratio").value = String(cfg.compressionRatio || promptDefaults.defaultCompressionRatio);
+    $("compression-ratio").value = String(normalizedCompressionRatio());
+    updateCompressionHelp();
     $("cache-enabled").checked = cfg.cacheEnabled;
     $("auto-summarize-on-watch-open").checked = cfg.autoSummarizeOnWatchOpen;
     $("pause-on-watch-open").checked = cfg.pauseOnWatchOpen;
     $("debug-mode").checked = cfg.debugMode;
+    $("default-playback-speed").value = String(normalizedPlaybackSpeed(cfg.defaultPlaybackSpeed));
+    $("wheel-playback-controls").checked = cfg.wheelPlaybackControls;
+    $("split-player-view").checked = cfg.splitPlayerView;
+    // 廃止した詳細要約用設定は、新しい圧縮率方式で誤用しないよう削除する。
+    await browser.storage.local.remove("customDetailPrompt");
     applyDebugMode(cfg.debugMode);
+}
+
+// 動画ページと同じ0.1倍単位へ正規化し、空欄・不正値は等速に戻す。
+function normalizedPlaybackSpeed(value) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0
+        ? Math.round(Math.min(4, Math.max(0.1, parsed)) * 10) / 10 : 1;
+}
+
+function normalizedCompressionRatio() {
+    const min = Number(promptDefaults.minimumCompressionRatio) || 2;
+    const max = Number(promptDefaults.maximumCompressionRatio) || 100;
+    const value = Number($("compression-ratio").value);
+    if (!Number.isFinite(value)) return promptDefaults.defaultCompressionRatio;
+    // number input の矢印操作と保存値を1倍刻みへ統一する。
+    return Math.round(Math.min(max, Math.max(min, value)));
+}
+
+function updateCompressionHelp() {
+    const ratio = normalizedCompressionRatio();
+    const percent = 100 / ratio;
+    const percentLabel = percent >= 10 ? percent.toFixed(0) : percent.toFixed(1);
+    $("compression-help").textContent =
+        `${ratio}倍は、要約本文を字幕本文の約 ${percentLabel}%（1/${ratio}）にする目標です。`;
 }
 
 async function saveSettings() {
     const model = $("model").value.trim() || DEFAULTS.geminiModel;
+    const compressionRatio = normalizedCompressionRatio();
+    $("compression-ratio").value = String(compressionRatio);
+    const defaultPlaybackSpeed = normalizedPlaybackSpeed($("default-playback-speed").value);
+    $("default-playback-speed").value = String(defaultPlaybackSpeed);
     const settings = {
         geminiModel: model,
-        customPrompt: $("prompt").value,
-        customDetailPrompt: $("detail-prompt").value,
+        customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
+        compressionRatio,
         cacheEnabled: $("cache-enabled").checked,
         autoSummarizeOnWatchOpen: $("auto-summarize-on-watch-open").checked,
         pauseOnWatchOpen: $("pause-on-watch-open").checked,
         debugMode: $("debug-mode").checked,
+        defaultPlaybackSpeed,
+        wheelPlaybackControls: $("wheel-playback-controls").checked,
+        splitPlayerView: $("split-player-view").checked,
     };
     await browser.storage.local.set(settings);
     applyDebugMode(settings.debugMode);
@@ -147,8 +212,8 @@ async function init() {
     $("debug-mode").addEventListener("change", (event) => applyDebugMode(event.target.checked));
     $("save-settings").addEventListener("click", saveSettings);
 
-    $("reset-prompt").addEventListener("click", () => { $("prompt").value = ""; });
-    $("reset-detail-prompt").addEventListener("click", () => { $("detail-prompt").value = ""; });
+    $("reset-prompt").addEventListener("click", () => { $("prompt").value = promptDefaults.defaultPrompt; });
+    $("compression-ratio").addEventListener("input", updateCompressionHelp);
 
     $("clear-cache").addEventListener("click", async () => {
         const res = await browser.runtime.sendMessage({ type: "clearCache" });

@@ -89,6 +89,7 @@ body:not(.debug-mode) .debug-only {
 /* 入力欄はSafariのライト／ダーク両テーマで同じ余白と境界を保つ。 */
 input[type="text"],
 input[type="password"],
+input[type="number"],
 textarea {
     width: 100%;
     box-sizing: border-box;
@@ -99,6 +100,17 @@ textarea {
     background: rgba(128, 128, 128, 0.06);
     color: inherit;
     resize: vertical;
+}
+
+.number-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.number-row input[type="number"] {
+    width: 96px;
 }
 
 .row {
