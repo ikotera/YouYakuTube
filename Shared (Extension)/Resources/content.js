@@ -4,7 +4,7 @@
 
 "use strict";
 
-const DEV_BUILD = "dev-20260908-playback-sync-v2";
+const DEV_BUILD = "dev-20260912-theater-safe-pin";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -1981,11 +1981,16 @@ function start() {
 
 // ---- 再生操作と上下分割表示 --------------------------------------------------
 // 字幕取得から独立した状態を持たせ、速度操作が要約や再生開始を誘発しないようにする。
-// 速度は標準の video プロパティ、音量は YouTube 自身の更新経路を使う。
+// 速度・音量ともに YouTube 自身の更新経路へ同期する。
 // 音量を video だけへ書くと、スライダーと内部保存値が古いままになり元へ戻る。
 const playbackControls = (() => {
     const TOOLBAR_ID = "youyaku-watch-toolbar";
     const SPLIT_CLASS = "youyaku-split-view";
+    const FIXED_HOST_CLASS = "youyaku-fixed-player-host";
+    let fixedHost = null;
+    let theaterSession = null;
+    let splitPaused = false;
+    let splitError = "";
     let settings = { ...PAGE_DEFAULTS };
     let video = null;
     let player = null;
@@ -2005,6 +2010,9 @@ const playbackControls = (() => {
     let volumeSyncRunning = false;
     let requestedVolume = null;
     let volumeSyncError = "";
+    let pendingSpeed = null;
+    let speedSyncRunning = false;
+    let speedSyncError = "";
     const speedTimers = new Set();
 
     function normalizedSpeed(value) {
@@ -2026,14 +2034,15 @@ const playbackControls = (() => {
         });
         const status = toolbar.querySelector(".youyaku-playback-status");
         if (status) {
-            const text = volumeSyncError || (!video ? "動画を準備中" : adActive() ? "広告再生中" :
+            const text = splitError || speedSyncError || volumeSyncError || (!video ? "動画を準備中" : adActive() ? "広告再生中" :
                 `${Number(video.playbackRate.toFixed(2))}倍 · 音量 ${video.muted ? 0 : Math.round(video.volume * 100)}%`);
             if (status.textContent !== text) status.textContent = text;
         }
         const toggle = toolbar.querySelector(".youyaku-split-toggle");
         if (toggle) {
-            toggle.setAttribute("aria-pressed", String(settings.splitPlayerView));
-            toggle.textContent = settings.splitPlayerView ? "動画固定 オン" : "動画固定 オフ";
+            const enabled = settings.splitPlayerView && !splitPaused;
+            toggle.setAttribute("aria-pressed", String(enabled));
+            toggle.textContent = enabled ? "動画固定 オン" : "動画固定 オフ";
         }
     }
 
@@ -2044,7 +2053,30 @@ const playbackControls = (() => {
             video.defaultPlaybackRate = desiredSpeed;
             video.playbackRate = desiredSpeed;
         } catch (_) { /* 対応外のメディアでは元の速度を維持する。 */ }
+        pendingSpeed = { videoId, playbackRate: desiredSpeed };
+        void syncSpeed();
         updateLabels();
+    }
+
+    async function syncSpeed() {
+        if (speedSyncRunning) return;
+        speedSyncRunning = true;
+        try {
+            // ホイール連続操作を直列化し、未送信の速度は最新値だけを残す。
+            // 応答のたびに古い速度をvideoへ書き戻すことはしない。
+            while (pendingSpeed) {
+                const request = pendingSpeed;
+                pendingSpeed = null;
+                try {
+                    const result = await withDeadline(browser.runtime.sendMessage({ type: "setPlayerPlaybackRate", ...request }), 3000, "速度同期");
+                    if (!result?.ok) throw new Error(result?.error || "YouTube の速度同期に失敗しました");
+                    if (request.videoId === videoId) speedSyncError = "";
+                } catch (error) {
+                    logEvent("player-speed-sync-error", { videoId: request.videoId, error: String(error) });
+                    if (request.videoId === videoId) speedSyncError = "速度同期に失敗しました。ページを再読み込みしてください。";
+                }
+            }
+        } finally { speedSyncRunning = false; updateLabels(); }
     }
 
     function clearSpeedTimers() {
@@ -2064,14 +2096,16 @@ const playbackControls = (() => {
     }
 
     function onRateChange() {
-        if (video && !adActive() && !speedTimers.size) desiredSpeed = normalizedSpeed(video.playbackRate);
+        if (video && !adActive() && !speedTimers.size && !speedSyncRunning) desiredSpeed = normalizedSpeed(video.playbackRate);
         updateLabels();
     }
 
     function change(action) {
         if (!video || adActive()) return;
         if (action.startsWith("speed")) {
-            desiredSpeed = normalizedSpeed(Math.max(0.1, video.playbackRate + (action === "speed-up" ? 0.1 : -0.1)));
+            clearSpeedTimers();
+            const base = speedSyncRunning ? desiredSpeed : video.playbackRate;
+            desiredSpeed = normalizedSpeed(Math.max(0.1, base + (action === "speed-up" ? 0.1 : -0.1)));
             applySpeed();
         } else {
             const base = requestedVolume != null ? requestedVolume / 100 : (video.muted ? 0 : video.volume);
@@ -2134,6 +2168,16 @@ const playbackControls = (() => {
     }
 
     function setSplit(enabled) {
+        // 通常表示のytd-playerはoverflow:hiddenを持つ。内側のmovie_playerだけを
+        // 固定すると、祖先の描画領域がコメント側に残り、Safariで映像が切り取られ得る。
+        // 外側の表示ホストを固定し、内部プレーヤーはその範囲いっぱいに収める。
+        // 要素自体の移動・複製はせず、モード切替で親が変わった場合も付け直す。
+        const nextHost = enabled ? (player?.closest("ytd-player") || player) : null;
+        if (fixedHost !== nextHost) {
+            fixedHost?.classList.remove(FIXED_HOST_CLASS);
+            fixedHost = nextHost;
+            fixedHost?.classList.add(FIXED_HOST_CLASS);
+        }
         if (splitActive === enabled) return;
         const columns = watch && watch.querySelector("#columns");
         const previousScroll = enabled ? window.scrollY : (columns ? columns.scrollTop : 0);
@@ -2150,14 +2194,72 @@ const playbackControls = (() => {
         window.dispatchEvent(new Event("resize"));
     }
 
+    function releaseTheater() {
+        const session = theaterSession;
+        theaterSession = null;
+        // 自分が切り替えた同じ動画だけを復元する。元からシアターなら変更しない。
+        if (session?.restore && session.watch === watch && session.id === currentWatchVideoId() &&
+            watch?.hasAttribute("theater") && !watch.hasAttribute("fullscreen")) {
+            player?.querySelector(".ytp-size-button")?.click();
+        }
+    }
+
+    async function prepareFixedLayout() {
+        const session = { watch, id: videoId, restore: !watch.hasAttribute("theater"), ready: false };
+        theaterSession = session;
+        try {
+            // 通常表示では動画がスクロール領域 #columns の子孫になる。
+            // Safariの描画問題を避けるため、YouTube自身に領域外へ移してもらい、
+            // 実際の移動が完了するまでは固定用CSSを一切適用しない。
+            if (session.restore) {
+                const button = player.querySelector(".ytp-size-button");
+                if (!button) throw new Error("シアターモードの切替ボタンが見つかりません");
+                button.click();
+            }
+            const deadline = Date.now() + 2500;
+            while (theaterSession === session && currentWatchVideoId() === session.id) {
+                if (watch?.hasAttribute("theater") && player?.isConnected && !player.closest("#columns")) {
+                    session.ready = true;
+                    queueRefresh();
+                    return;
+                }
+                if (Date.now() >= deadline) throw new Error("シアターモードへの切替が完了しませんでした");
+                await delay(50);
+            }
+        } catch (error) {
+            if (theaterSession !== session) return;
+            setSplit(false);
+            splitPaused = true;
+            splitError = "動画固定を開始できません。シアターモードに切り替えて再試行してください。";
+            releaseTheater();
+            logEvent("player-pin-layout-error", { videoId: session.id, error: String(error) });
+            updateLabels();
+        }
+    }
+
     function updateSplit() {
         const fullscreen = document.fullscreenElement || document.webkitFullscreenElement ||
             (video && video.webkitDisplayingFullscreen) || (watch && watch.hasAttribute("fullscreen"));
         const mini = document.pictureInPictureElement || (video && video.webkitPresentationMode === "picture-in-picture") ||
             document.querySelector("ytd-miniplayer[active]");
-        const eligible = settings.splitPlayerView && !isMobile && !isIOSDevice &&
+        const eligible = settings.splitPlayerView && !splitPaused && !isMobile && !isIOSDevice &&
             location.pathname === "/watch" && !!player && !!watch &&
             !fullscreen && !mini && window.innerWidth >= 700 && window.innerHeight >= 500;
+        if (!settings.splitPlayerView) {
+            setSplit(false);
+            releaseTheater();
+        }
+        if (eligible && (!watch.hasAttribute("theater") || player.closest("#columns"))) {
+            const wasFixed = splitActive;
+            setSplit(false);
+            if ((theaterSession?.ready || wasFixed) && !watch.hasAttribute("theater")) {
+                // YouTube側で通常表示を選び直した意思を尊重し、勝手に再切替しない。
+                splitPaused = true;
+                theaterSession = null;
+            } else if (!theaterSession) void prepareFixedLayout();
+            updateLabels();
+            return;
+        }
         if (eligible) {
             const header = document.querySelector("#masthead-container");
             const top = Math.max(0, Math.min(100, header ? header.getBoundingClientRect().bottom : 56));
@@ -2262,10 +2364,12 @@ const playbackControls = (() => {
             const toggle = document.createElement("button");
             toggle.type = "button";
             toggle.className = "youyaku-split-toggle";
-            toggle.title = "動画を上半分に固定し、下半分のコメントをスクロール";
+            toggle.title = "シアターモードで動画を上部に固定し、残りの領域でコメントをスクロール";
             toggle.addEventListener("click", async event => {
                 event.preventDefault(); event.stopPropagation();
-                settings.splitPlayerView = !settings.splitPlayerView;
+                settings.splitPlayerView = !(settings.splitPlayerView && !splitPaused);
+                splitPaused = false;
+                splitError = "";
                 updateSplit();
                 await browser.storage.local.set({ splitPlayerView: settings.splitPlayerView });
             });
@@ -2279,6 +2383,9 @@ const playbackControls = (() => {
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
         setSplit(false);
+        releaseTheater();
+        splitPaused = false;
+        splitError = "";
         watchObserver?.disconnect();
         playerObserver?.disconnect();
         watch = null;
@@ -2290,6 +2397,8 @@ const playbackControls = (() => {
         pendingVolume = null;
         requestedVolume = null;
         volumeSyncError = "";
+        pendingSpeed = null;
+        speedSyncError = "";
         document.getElementById(TOOLBAR_ID)?.remove();
     }
 
@@ -2305,6 +2414,7 @@ const playbackControls = (() => {
 
     function configure(next) {
         const changed = settings.defaultPlaybackSpeed !== next.defaultPlaybackSpeed;
+        if (settings.splitPlayerView !== next.splitPlayerView) { splitPaused = false; splitError = ""; }
         settings = { ...settings, ...next };
         if (changed) { desiredSpeed = normalizedSpeed(settings.defaultPlaybackSpeed); scheduleSpeed(); }
         queueRefresh();
@@ -2323,7 +2433,9 @@ const playbackControls = (() => {
 html.${SPLIT_CLASS}, html.${SPLIT_CLASS} body { overflow:hidden !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy #columns { position:fixed !important; top:calc(var(--youyaku-player-top) + var(--youyaku-player-height)) !important; bottom:0 !important; left:0 !important; width:100% !important; max-width:none !important; height:auto !important; min-height:0 !important; overflow-y:auto !important; overflow-x:hidden !important; overscroll-behavior-y:contain; }
 html.${SPLIT_CLASS} ytd-watch-flexy #player, html.${SPLIT_CLASS} ytd-watch-flexy #full-bleed-container { height:0 !important; min-height:0 !important; padding:0 !important; }
-html.${SPLIT_CLASS} ytd-watch-flexy #movie_player { position:fixed !important; top:var(--youyaku-player-top) !important; left:0 !important; width:100vw !important; height:var(--youyaku-player-height) !important; min-height:0 !important; z-index:2000 !important; border-radius:0 !important; background:#000 !important; }
+html.${SPLIT_CLASS} ytd-watch-flexy .${FIXED_HOST_CLASS} { display:block !important; position:fixed !important; top:var(--youyaku-player-top) !important; left:0 !important; width:100vw !important; height:var(--youyaku-player-height) !important; min-height:0 !important; max-height:none !important; max-width:none !important; z-index:2000 !important; border-radius:0 !important; background:#000 !important; }
+html.${SPLIT_CLASS} .${FIXED_HOST_CLASS} > #container { width:100% !important; height:100% !important; }
+html.${SPLIT_CLASS} .${FIXED_HOST_CLASS} #movie_player { position:relative !important; top:0 !important; left:0 !important; width:100% !important; height:100% !important; min-height:0 !important; border-radius:0 !important; }
 html.${SPLIT_CLASS} #movie_player .html5-video-container { width:100% !important; height:100% !important; }
 html.${SPLIT_CLASS} #movie_player video { top:0 !important; left:0 !important; width:100% !important; height:100% !important; object-fit:contain !important; }
 html.${SPLIT_CLASS} #movie_player .ytp-cued-thumbnail-overlay-image { background-size:contain !important; background-repeat:no-repeat !important; }

@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const resources = path.join(__dirname, "../Shared (Extension)/Resources");
+const version = JSON.parse(fs.readFileSync(path.join(resources, "manifest.json"), "utf8")).version;
 const session = `youyaku-regression-${process.pid}`;
 const mock = `
 window.testSettings = {autoSummarizeOnWatchOpen:false,pauseOnWatchOpen:true,defaultPlaybackSpeed:1.5,splitPlayerView:true,wheelPlaybackControls:true};
@@ -16,25 +17,38 @@ window.browser = {
    Object.assign(testSettings,values);
    testListeners.forEach(f=>f(Object.fromEntries(Object.entries(values).map(([k,v])=>[k,{newValue:v}])),'local'));
  }},onChanged:{addListener:f=>testListeners.push(f)}},
- runtime:{getURL:()=>'',getManifest:()=>({version:'1.0.1'}),sendNativeMessage:async()=>({ok:false}),
+ runtime:{getURL:()=>'',getManifest:()=>({version:'${version}'}),sendNativeMessage:async()=>({ok:false}),
  sendMessage:async request=>{testRequests.push(request);if(window.testBackgroundListener)return window.testBackgroundListener(request,{id:'fixture',frameId:0,tab:{id:1},url:'https://www.youtube.com'+location.pathname+location.search});return {ok:false};}}
 };`;
 const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0} #masthead-container{position:fixed;top:0;height:56px;width:100%}
 ytd-watch-flexy{display:block;margin-top:56px} #columns{display:flex} #primary{width:70%}
 #player,#movie_player{height:360px} #movie_player{background:black} video{height:100%;width:100%}
+ytd-player{display:block;overflow:hidden;clip-path:inset(0);height:360px} ytd-player>#container{height:100%}
 #comments{height:2500px} #secondary{width:30%}
 </style><script>${mock}</script><script src="/content.js" defer></script></head><body>
 <div id="masthead-container">YouTube fixture</div><ytd-watch-flexy video-id="abcdefghijk">
 <div id="full-bleed-container"></div><div id="columns"><div id="primary"><div id="primary-inner">
-<div id="player"><div id="movie_player" class="html5-video-player"><video></video><div class="ytp-settings-menu"><input></div></div></div>
+<div id="player"><ytd-player id="ytd-player"><div id="container"><div id="movie_player" class="html5-video-player"><video></video><button class="ytp-size-button">Theater</button><div class="ytp-settings-menu"><input></div></div></div></ytd-player></div>
 <ytd-watch-metadata><div id="title"><h1>Test video</h1></div></ytd-watch-metadata>
 <div id="comments">Comments<textarea></textarea></div></div></div><div id="secondary">Related videos</div></div>
-</ytd-watch-flexy><iframe hidden src="/background-fixture"></iframe></body></html>`;
+</ytd-watch-flexy><script>
+const testPlayer=document.querySelector('#movie_player');
+testPlayer.setPlaybackRate=value=>{testPlayer.nativeSpeed=value;testPlayer.querySelector('video').playbackRate=value};
+testPlayer.getPlaybackRate=()=>testPlayer.nativeSpeed||1;
+testPlayer.querySelector('.ytp-size-button').onclick=()=>{
+ const w=document.querySelector('ytd-watch-flexy'),host=testPlayer.closest('ytd-player');
+ const theater=!w.hasAttribute('theater');w.toggleAttribute('theater',theater);
+ // YouTubeの非同期レイアウト変更を模擬する。切替完了前の固定は禁止。
+ setTimeout(()=>document.querySelector(theater?'#full-bleed-container':'#player').append(host),30);
+};
+window.testUnsafePin=false;
+new MutationObserver(()=>{if(document.documentElement.classList.contains('youyaku-split-view')&&testPlayer.closest('#columns'))window.testUnsafePin=true}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+</script><iframe hidden src="/background-fixture"></iframe></body></html>`;
 const backgroundFixture = `<!doctype html><script>
 window.browser={storage:parent.browser.storage,runtime:{id:'fixture',onMessage:{addListener:f=>parent.testBackgroundListener=f},
 sendNativeMessage:async request=>{if(request.type!=='summarize')return {ok:true};parent.nativeSummaryCalls=(parent.nativeSummaryCalls||0)+1;await new Promise(r=>setTimeout(r,100));return {ok:true,text:JSON.stringify({summary:'正常に要約できました。',key_points:[{timestamp:'0:00',point:'重要ポイントのテストです。'}],conclusion:'結語のテストです。',source_mode:'youtube-caption'})}}},
-scripting:{executeScript:async ({func,args})=>[{result:parent.eval('('+func.toString()+')(...'+JSON.stringify(args)+')')}]}};
+scripting:{executeScript:async ({func,args})=>{await new Promise(r=>setTimeout(r,30));return [{result:parent.eval('('+func.toString()+')(...'+JSON.stringify(args)+')')}]}}};
 </script><script src="/background.js"></script>`;
 const server = http.createServer((req, res) => {
     const name = req.url.split("?")[0];
@@ -83,7 +97,7 @@ async function main() {
         }
         console.log(await browser(["eval", "--stdin"], `
 (async()=>{
- const passed=[];
+ const passed=window.playbackTestPassed=[];
  function check(value,message){if(!value)throw new Error(message);passed.push(message)}
  const settle=()=>new Promise(r=>setTimeout(r,1000));
  const v=document.querySelector('video'), p=document.querySelector('#movie_player'), w=document.querySelector('ytd-watch-flexy'), cols=document.querySelector('#columns');
@@ -91,16 +105,21 @@ async function main() {
  const click=a=>document.querySelector('[data-playback-action="'+a+'"]').click();
  const wheel=(target,x,y,extra={})=>{const e=new WheelEvent('wheel',{deltaX:x,deltaY:y,bubbles:true,cancelable:true,...extra});target.dispatchEvent(e);return e.defaultPrevented};
  await settle();
- check(v.playbackRate===1.5,'default speed');
+ check(v.playbackRate===1.5,'default speed (video='+v.playbackRate+', native='+p.nativeSpeed+')');
+ check(p.nativeSpeed===1.5,'default speed synchronizes player');
  click('speed-up');check(v.playbackRate===1.6,'speed up');
+ await settle();check(p.nativeSpeed===1.6,'speed button synchronizes player');
  click('speed-down');check(v.playbackRate===1.5,'speed down');
  click('volume-down');check(v.volume===0.99,'volume down');await settle();check(p.nativeVolume===99 && p.dataset.sliderVolume==='99','player state and slider synchronized');
  click('volume-up');check(v.volume===1,'volume up');
  for(let i=0;i<30;i++)click('speed-up');check(v.playbackRate===4,'speed ceiling');
  for(let i=0;i<40;i++)click('speed-down');check(v.playbackRate===0.1,'speed floor');
- await settle();for(let i=0;i<100;i++)click('volume-down');check(v.volume===0 && v.muted,'volume floor and mute');await settle();check(p.nativeVolume===0,'rapid wheel coalescing retains latest volume');
+ await settle();check(p.nativeSpeed===0.1,'rapid speed changes retain latest native value');for(let i=0;i<100;i++)click('volume-down');check(v.volume===0 && v.muted,'volume floor and mute');await settle();check(p.nativeVolume===0,'rapid wheel coalescing retains latest volume');
  click('volume-up');check(v.volume===0.01 && !v.muted,'unmute from zero');await settle();
  check(wheel(p,80,0) && v.playbackRate===0.2,'horizontal wheel changes speed');
+ await settle();check(p.nativeSpeed===0.2,'horizontal wheel synchronizes player');
+ p.setPlaybackRate(1.7);await settle();check(document.querySelector('.youyaku-playback-status').textContent.includes('1.7倍'),'native menu changes update toolbar');
+ click('speed-up');await settle();check(p.nativeSpeed===1.8,'extension increments from native menu value');
  await settle();check(wheel(p,0,-80) && v.volume===0.02,'vertical wheel changes volume');await settle();check(p.nativeVolume===2 && p.dataset.sliderVolume==='2','wheel synchronizes native slider');
  check(!wheel(document.querySelector('#comments'),0,80),'comments retain scrolling');
  check(!wheel(p,0,80,{ctrlKey:true}),'pinch zoom untouched');
@@ -109,10 +128,34 @@ async function main() {
  const top=p.getBoundingClientRect().top;cols.scrollTop=500;
  check(cols.scrollTop===500 && p.getBoundingClientRect().top===top && scrollY===0,'only lower pane scrolls');
  check(p.getBoundingClientRect().height > (innerHeight-56)/2,'player can exceed half the viewport');
+ const host=p.closest('ytd-player');
+ const visible=()=>host.getBoundingClientRect().top===56 && host.getBoundingClientRect().height===p.getBoundingClientRect().height && p.contains(document.elementFromPoint(innerWidth/2,200));
+ check(visible() && w.hasAttribute('theater') && !p.closest('#columns'),'normal mode enters theater before pinning');
+ document.querySelector('.youyaku-split-toggle').click();await settle();check(!host.classList.contains('youyaku-fixed-player-host') && !w.hasAttribute('theater'),'disable restores original normal mode');
+ document.querySelector('.youyaku-split-toggle').click();await settle();check(visible(),'normal mode toggle restores visible player');
+ p.querySelector('.ytp-size-button').click();await settle();check(!document.documentElement.classList.contains('youyaku-split-view') && !w.hasAttribute('theater'),'native normal selection releases fixed layout');
+ document.querySelector('.youyaku-split-toggle').click();await settle();check(visible() && !testUnsafePin,'no fixed CSS before leaving columns');
  Object.defineProperty(v,'videoWidth',{get:()=>4,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>3,configurable:true});
  v.dispatchEvent(new Event('loadedmetadata'));check(Math.abs(p.getBoundingClientRect().height-900)<1,'metadata applies intrinsic aspect ratio');
  Object.defineProperty(v,'videoWidth',{get:()=>16,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>9,configurable:true});
  v.dispatchEvent(new Event('resize'));check(Math.abs(p.getBoundingClientRect().height-675)<1,'video resize updates aspect ratio');
+ return {passed};
+})()`));
+        // 一回の評価を短く保つ。長時間評価のタイムアウト・自動再送による二重操作を避ける。
+        console.log(await browser(["eval", "--stdin"], `
+(async()=>{
+ const passed=window.playbackTestPassed;
+ function check(value,message){if(!value)throw new Error(message);passed.push(message)}
+ const settle=()=>new Promise(r=>setTimeout(r,1000));
+ const v=document.querySelector('video'), p=document.querySelector('#movie_player'), w=document.querySelector('ytd-watch-flexy');
+ const click=a=>document.querySelector('[data-playback-action="'+a+'"]').click();
+ const wheel=(target,x,y)=>{const e=new WheelEvent('wheel',{deltaX:x,deltaY:y,bubbles:true,cancelable:true});target.dispatchEvent(e);return e.defaultPrevented};
+ const sender={id:'fixture',frameId:0,tab:{id:1},url:'https://www.youtube.com/watch?v=abcdefghijk'};
+ const request={type:'setPlayerPlaybackRate',videoId:'abcdefghijk',playbackRate:1.4};
+ check(!(await testBackgroundListener({...request,playbackRate:4.1},sender)).ok,'out-of-range speed rejected');
+ check(!(await testBackgroundListener(request,{...sender,frameId:1})).ok,'subframe speed request rejected');
+ check(!(await testBackgroundListener({...request,videoId:'oldvideoid1'},sender)).ok,'stale-video speed request rejected');
+ p.classList.add('ad-showing');check(!(await testBackgroundListener(request,sender)).ok,'native speed bridge rejects ads');p.classList.remove('ad-showing');await settle();
  // 本物の content → background → ジョブ取得 → 結果描画まで通す。
  // 字幕取得済みキャッシュと native 通信だけを fixture で準備する。
  Object.defineProperty(v,'readyState',{get:()=>4,configurable:true});Object.defineProperty(v,'duration',{get:()=>60,configurable:true});
@@ -149,6 +192,19 @@ async function main() {
  check(!document.querySelector('#youyaku-watch-toolbar') && !document.documentElement.classList.contains('youyaku-split-view'),'leaving watch restores page');
  check(!testRequests.some(r=>r.type==='summarize' || r.type==='startSummaryJob'),'no summary request from playback controls');
  return {passed};
+})()`));
+        await browser(["open", `${base}/watch?v=abcdefghijk`]);
+        await browser(["wait", "--fn", "document.documentElement.classList.contains('youyaku-split-view')"]);
+        console.log(await browser(["eval", "--stdin"], `
+(async()=>{
+ const wait=ms=>new Promise(r=>setTimeout(r,ms)),toggle=document.querySelector('.youyaku-split-toggle');
+ toggle.click();await wait(150);
+ const button=document.querySelector('.ytp-size-button'),original=button.onclick;button.onclick=()=>{};
+ toggle.click();await wait(2800);
+ if(document.documentElement.classList.contains('youyaku-split-view') || !document.querySelector('.youyaku-playback-status').textContent.includes('開始できません'))throw new Error('unsafe pin on theater failure');
+ button.onclick=original;toggle.click();await wait(200);
+ if(!document.documentElement.classList.contains('youyaku-split-view') || document.querySelector('#movie_player').closest('#columns'))throw new Error('pin retry failed');
+ return 'theater transition failure: no fixed CSS, error displayed, retry recovered';
 })()`));
         await browser(["open", `${base}/popup.html`]);
         await browser(["wait", "--fn", "document.querySelector('#default-playback-speed').value === '1.5'"]);

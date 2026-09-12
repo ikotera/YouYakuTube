@@ -13,7 +13,7 @@
 
 "use strict";
 
-const BACKGROUND_BUILD = "bg-20260908-playback-sync-v2";
+const BACKGROUND_BUILD = "bg-20260911-player-host-speed-sync";
 const CACHE_SCHEMA_VERSION = "caption-v5";
 const LOG_KEY = "youyaku:logs";
 const MAX_LOGS = 500;
@@ -698,28 +698,33 @@ async function debugStatus() {
 // ---- メッセージ入口 ----------------------------------------------------------
 
 // content script はページとは別の JavaScript 実行領域なので、プレーヤー関数を
-// 直接呼べない。送信元の動画タブだけへ、音量数値のみを渡す小さい関数を実行する。
+// 直接呼べない。送信元の動画タブだけへ、操作種別と数値を渡す小さい関数を実行する。
 // API キー・字幕・任意コードをページへ渡す経路にはしない。
-async function setPlayerVolume(request, sender) {
+async function setPlayerSetting(request, sender) {
+    const isVolume = request.type === "setPlayerVolume";
+    const value = isVolume ? request.volume : request.playbackRate;
+    const validValue = isVolume
+        ? Number.isInteger(value) && value >= 0 && value <= 100
+        : request.type === "setPlayerPlaybackRate" && Number.isFinite(value) && value >= 0.1 && value <= 4;
     let url;
     try { url = new URL(sender?.url || ""); } catch (_) { return { ok: false, error: "invalid sender" }; }
     if (sender?.id !== browser.runtime.id || sender?.frameId !== 0 || !Number.isInteger(sender?.tab?.id) ||
         url.hostname !== "www.youtube.com" || !["http:", "https:"].includes(url.protocol) || url.pathname !== "/watch" ||
-        url.searchParams.get("v") !== request.videoId || !Number.isInteger(request.volume) || request.volume < 0 || request.volume > 100) {
-        return { ok: false, error: "invalid volume request" };
+        url.searchParams.get("v") !== request.videoId || !validValue) {
+        return { ok: false, error: "invalid player request" };
     }
     try {
         const results = await browser.scripting.executeScript({
             target: { tabId: sender.tab.id, frameIds: [0] },
             world: "MAIN",
-            func: applyYouTubeVolume,
-            args: [request.videoId, request.volume],
+            func: applyYouTubePlayerSetting,
+            args: [request.videoId, isVolume ? "volume" : "playbackRate", value],
         });
         return results?.[0]?.result || { ok: false, error: "player did not respond" };
     } catch (error) { return { ok: false, error: String(error) }; }
 }
 
-function applyYouTubeVolume(expectedVideoId, volume) {
+function applyYouTubePlayerSetting(expectedVideoId, setting, value) {
     // 実行待ちの間に別動画へ遷移した場合・広告中は触らない。
     if (location.pathname !== "/watch" || new URL(location.href).searchParams.get("v") !== expectedVideoId) {
         return { ok: false, error: "video changed" };
@@ -727,13 +732,26 @@ function applyYouTubeVolume(expectedVideoId, volume) {
     const watch = document.querySelector("ytd-watch-flexy:not([hidden])");
     if (watch?.getAttribute("video-id") !== expectedVideoId) return { ok: false, error: "player video changed" };
     const player = watch.querySelector("#movie_player");
-    if (!player || player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting") ||
-        typeof player.setVolume !== "function" || typeof player.unMute !== "function" || typeof player.mute !== "function") {
-        return { ok: false, error: "YouTube volume controls unavailable" };
+    if (!player || player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting")) {
+        return { ok: false, error: "YouTube player unavailable" };
     }
-    // setVolume がスライダーと内部音量を同時に更新する。DOM の見た目だけは変更しない。
-    player.setVolume(volume);
-    if (volume === 0) player.mute(); else player.unMute();
+    if (setting === "playbackRate") {
+        if (typeof player.setPlaybackRate !== "function" || typeof player.getPlaybackRate !== "function") {
+            return { ok: false, error: "YouTube speed controls unavailable" };
+        }
+        // videoだけを書き換えず、設定メニューにも変更を通知するYouTube自身の経路を使う。
+        player.setPlaybackRate(value);
+        if (Math.abs(player.getPlaybackRate() - value) > 0.001) {
+            return { ok: false, error: "YouTube rejected playback rate" };
+        }
+    } else if (setting === "volume") {
+        if (typeof player.setVolume !== "function" || typeof player.unMute !== "function" || typeof player.mute !== "function") {
+            return { ok: false, error: "YouTube volume controls unavailable" };
+        }
+        // setVolume がスライダーと内部音量を同時に更新する。見た目だけは変更しない。
+        player.setVolume(value);
+        if (value === 0) player.mute(); else player.unMute();
+    } else { return { ok: false, error: "invalid player setting" }; }
     return { ok: true };
 }
 
@@ -744,7 +762,8 @@ browser.runtime.onMessage.addListener((request, sender) => {
         case "getSummaryJob":
             return getSummaryJob(request.jobId);
         case "setPlayerVolume":
-            return setPlayerVolume(request, sender);
+        case "setPlayerPlaybackRate":
+            return setPlayerSetting(request, sender);
         case "clearCache":
             return clearCache();
         case "debugStatus":
