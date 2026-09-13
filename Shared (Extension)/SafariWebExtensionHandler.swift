@@ -11,7 +11,15 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260717-ios-keychain-v4"
+private let nativeBuild = "native-20260912-custom-speed-fallback"
+private let defaultAIProvider = "gemini"
+
+/// v2ではメッセージにプロバイダーIDを含める。現行のSwift実装はGeminiだけを
+/// 登録し、未指定のv1要求はGeminiとして扱う。別APIは同じ境界へ追加できる。
+private func requestedProvider(_ message: [String: Any]) -> String {
+    let value = (message["provider"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return value.isEmpty ? defaultAIProvider : value
+}
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
@@ -640,7 +648,27 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
 
         switch type {
-        case "setApiKey":
+        case "listProviders":
+            respond(context, with: [
+                "ok": true,
+                "protocolVersion": 1,
+                "providers": [[
+                    "id": defaultAIProvider,
+                    "displayName": "Google Gemini",
+                    "defaultModel": "gemini-3.1-flash-lite",
+                    "credentialLabel": "Gemini APIキー",
+                ]],
+            ])
+
+        case "setApiKey", "setCredential":
+            guard requestedProvider(message) == defaultAIProvider else {
+                respond(context, with: [
+                    "ok": false,
+                    "errorKind": "unsupported-provider",
+                    "error": "未対応のAIプロバイダーです",
+                ])
+                return
+            }
             let key = (message["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if key.isEmpty {
                 respond(context, with: ["ok": false, "error": "empty key"])
@@ -660,7 +688,15 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 ])
             }
 
-        case "deleteApiKey":
+        case "deleteApiKey", "deleteCredential":
+            guard requestedProvider(message) == defaultAIProvider else {
+                respond(context, with: [
+                    "ok": false,
+                    "errorKind": "unsupported-provider",
+                    "error": "未対応のAIプロバイダーです",
+                ])
+                return
+            }
             let status = KeychainStore.deleteApiKey()
             let deleted = status == errSecSuccess || status == errSecItemNotFound
             DebugLogStore.record("delete-api-key", details: [
@@ -674,6 +710,14 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             ])
 
         case "getStatus":
+            guard requestedProvider(message) == defaultAIProvider else {
+                respond(context, with: [
+                    "ok": false,
+                    "errorKind": "unsupported-provider",
+                    "error": "未対応のAIプロバイダーです",
+                ])
+                return
+            }
             let keyResult = KeychainStore.loadApiKeyWithStatus()
             let keychainOk = keyResult.status == errSecSuccess || keyResult.status == errSecItemNotFound
             respond(context, with: [
@@ -708,6 +752,14 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 
     private func handleSummarize(_ message: [String: Any], context: NSExtensionContext) {
+        guard requestedProvider(message) == defaultAIProvider else {
+            respond(context, with: [
+                "ok": false,
+                "errorKind": "unsupported-provider",
+                "error": "未対応のAIプロバイダーです",
+            ])
+            return
+        }
         guard let apiKey = KeychainStore.loadApiKey() else {
             respond(context, with: ["ok": false, "errorKind": "no-api-key"])
             return

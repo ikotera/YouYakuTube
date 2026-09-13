@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="1024" viewBox="0 0 1536 1024" role="img" aria-labelledby="title desc">
+  <title id="title">動画固定ピクトグラム P1 簡略化案</title>
+  <desc id="desc">白い動画画面と赤い押しピンだけで構成した6種類の候補</desc>
+  <rect width="1536" height="1024" fill="#080808"/>
+
+  <defs>
+    <!-- 実装時にcurrentColorへ置換しやすい、単色の画面輪郭。 -->
+    <symbol id="screen-wide" viewBox="0 0 320 190">
+      <rect x="20" y="34" width="280" height="132" rx="24" fill="none" stroke="#f5f5f5" stroke-width="18"/>
+    </symbol>
+    <symbol id="screen-compact" viewBox="0 0 320 190">
+      <rect x="42" y="24" width="236" height="142" rx="22" fill="none" stroke="#f5f5f5" stroke-width="18"/>
+    </symbol>
+    <!-- 押しピンは、頭・軸・針を一つの読みやすいシルエットにまとめる。 -->
+    <symbol id="pin-large" viewBox="0 0 120 170">
+      <path d="M20 10h80a12 12 0 0 1 0 24H92v46h10a13 13 0 0 1 0 26H72l-8 50a4 4 0 0 1-8 0l-8-50H18a13 13 0 0 1 0-26h10V34h-8a12 12 0 0 1 0-24Z" fill="#ff2418"/>
+    </symbol>
+    <symbol id="pin-small" viewBox="0 0 120 170">
+      <path d="M26 16h68a11 11 0 0 1 0 22H86v40h10a12 12 0 0 1 0 24H70l-7 50a3 3 0 0 1-6 0l-7-50H24a12 12 0 0 1 0-24h10V38h-8a11 11 0 0 1 0-22Z" fill="#ff2418"/>
+    </symbol>
+  </defs>
+
+  <!-- 各カードの外枠は比較表示だけに使い、実際のピクトグラムには含めない。 -->
+  <g font-family="system-ui, sans-serif" font-size="40" font-weight="700" fill="#f5f5f5" text-anchor="middle">
+    <g transform="translate(70 70)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-wide" width="320" height="190"/>
+        <use href="#pin-large" x="100" y="-44" width="120" height="170"/>
+      </g>
+      <text x="210" y="335">S1</text>
+    </g>
+
+    <g transform="translate(558 70)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-wide" width="320" height="190"/>
+        <use href="#pin-small" x="104" y="-34" width="112" height="158"/>
+      </g>
+      <text x="210" y="335">S2</text>
+    </g>
+
+    <g transform="translate(1046 70)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-wide" width="320" height="190"/>
+        <use href="#pin-small" x="34" y="-38" width="112" height="158" transform="rotate(-35 90 42)"/>
+      </g>
+      <text x="210" y="335">S3</text>
+    </g>
+
+    <g transform="translate(70 574)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-wide" width="320" height="190"/>
+        <use href="#pin-small" x="174" y="-38" width="112" height="158" transform="rotate(35 230 42)"/>
+      </g>
+      <text x="210" y="335">S4</text>
+    </g>
+
+    <g transform="translate(558 574)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-compact" width="320" height="190"/>
+        <use href="#pin-large" x="100" y="-50" width="120" height="170"/>
+      </g>
+      <text x="210" y="335">S5</text>
+    </g>
+
+    <g transform="translate(1046 574)">
+      <rect width="420" height="380" rx="42" fill="#202020" stroke="#555" stroke-width="8"/>
+      <g transform="translate(50 82)">
+        <use href="#screen-wide" width="320" height="190"/>
+        <use href="#pin-small" x="198" y="-26" width="100" height="142"/>
+      </g>
+      <text x="210" y="335">S6</text>
+    </g>
+  </g>
+</svg>

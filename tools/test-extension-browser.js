@@ -27,7 +27,7 @@ async function main() {
         fs.writeFileSync(path.join(directory, "alias.js"), "globalThis.browser = chrome;");
         fs.writeFileSync(path.join(directory, "runner.js"), `
 globalThis.browser = {storage:chrome.storage,scripting:chrome.scripting,runtime:{id:chrome.runtime.id,onMessage:chrome.runtime.onMessage,
-sendNativeMessage:async request=>request.type==='summarize'?{ok:true,text:JSON.stringify({summary:'拡張通信の回帰テストが完了しました。',key_points:[{timestamp:'0:00',point:'取得した字幕を背景処理へ渡し、結果をパネルへ表示しました。'}],conclusion:'拡張通信は動作しています。',source_mode:'youtube-caption'})}:{ok:true}}};
+sendNativeMessage:async (...args)=>{const request=args.at(-1);return request.type==='summarize'?{ok:true,text:JSON.stringify({summary:'拡張通信の回帰テストが完了しました。',key_points:[{timestamp:'0:00',point:'取得した字幕を背景処理へ渡し、結果をパネルへ表示しました。'}],conclusion:'拡張通信は動作しています。',source_mode:'youtube-caption'})}:{ok:true}}};
 chrome.storage.local.set({autoSummarizeOnWatchOpen:false,pauseOnWatchOpen:true});
 importScripts('background.js');`);
         fs.writeFileSync(path.join(directory, "manifest.json"), JSON.stringify({
@@ -79,7 +79,7 @@ importScripts('background.js');`);
         console.log(`${process.env.TEST_LIVE_TRANSCRIPT === "1" ? "live" : "fixture"} transcript → background → mocked native → summary panel: verified`);
         console.log(await run(["eval", `(()=>{const p=document.querySelector('#movie_player');p.setVolume(window.originalTestVolume);if(window.originalTestMuted)p.mute();p.setPlaybackRate(window.originalTestSpeed);return 'volume and speed restored'})()`]));
     } catch (error) {
-        console.log(await run(["eval", `JSON.stringify({panel:document.querySelector('#youyaku-panel')?.textContent.slice(0,1500),button:document.querySelector('#youyaku-watch-button')?.textContent,readyState:document.querySelector('video')?.readyState,duration:document.querySelector('video')?.duration,segments:document.querySelectorAll('ytd-transcript-segment-renderer,transcript-segment-view-model').length})`]).catch(() => "diagnostic unavailable"));
+        console.log(await run(["eval", `JSON.stringify({panel:document.querySelector('#youyaku-panel')?.textContent.slice(0,1500),button:document.querySelector('#youyaku-watch-button')?.textContent,readyState:document.querySelector('video')?.readyState,duration:document.querySelector('video')?.duration,videoRate:document.querySelector('video')?.playbackRate,nativeRate:document.querySelector('#movie_player')?.getPlaybackRate?.(),speedStatus:document.querySelector('.youyaku-speed-status')?.textContent,segments:document.querySelectorAll('ytd-transcript-segment-renderer,transcript-segment-view-model').length})`]).catch(() => "diagnostic unavailable"));
         console.log(await run(["errors"]).catch(() => ""));
         throw error;
     } finally {

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">YouYakuTube logo concept</title>
+  <desc id="desc">A white abstract emblem inspired by the kanji 要 on a vermilion rounded rectangle.</desc>
+  <rect x="32" y="72" width="448" height="368" rx="104" fill="#E72B20"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 要の上部を、左右へわずかに跳ねる一本の屋根として単純化する。 -->
+    <path d="M122 151 C178 166 334 166 390 151"/>
+    <!-- 囲いと中央軸は『情報を集めて中心へ絞る』構造を表す。 -->
+    <path d="M151 205 Q151 184 174 184 H338 Q361 184 361 205 V266 Q361 288 338 288 H174 Q151 288 151 266 Z"/>
+    <path d="M256 162 V307"/>
+    <!-- 下部の交差する二筆で、要約による選別と収束を表す。 -->
+    <path d="M137 326 C187 321 218 341 256 370 C296 400 333 410 382 397"/>
+    <path d="M375 326 C325 321 294 341 256 370 C216 400 179 410 130 397"/>
+  </g>
+  <!-- 小サイズでも要の内側に表情が残る、左右対称の二つの切子形。 -->
+  <path d="M191 218 C209 224 222 235 231 251 C213 246 199 235 191 218 Z" fill="#FFFFFF"/>
+  <path d="M321 218 C303 224 290 235 281 251 C299 246 313 235 321 218 Z" fill="#FFFFFF"/>
+</svg>

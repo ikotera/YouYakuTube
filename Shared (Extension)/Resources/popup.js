@@ -3,7 +3,11 @@
 
 "use strict";
 
-const DEV_BUILD = "popup-20260908-playback-sync-v2";
+// ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
+if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
+
+const DEV_BUILD = "popup-20260912-live-player-validation";
+const CHROME_NATIVE_HOST = "com.youyakutube.companion";
 const FALLBACK_DEFAULT_PROMPT = [
     "あなたは動画要約アシスタントです。YouTube の字幕テキストを唯一の内容根拠として、日本語で具体的に要約してください。",
     "動画全体の主要な概念、論点、根拠、具体例、因果関係を、重複を避けながら幅広く収録してください。",
@@ -13,7 +17,8 @@ const FALLBACK_DEFAULT_PROMPT = [
     "結語は、動画タイトルが示す問いまたはテーマに対する動画の答えを、日本語の1文だけで直接記述してください。",
 ].join("\n");
 const DEFAULTS = {
-    geminiModel: "gemini-3.1-flash-lite",
+    aiProvider: "gemini",
+    aiModel: "gemini-3.1-flash-lite",
     customPrompt: "",
     compressionRatio: 5,
     cacheEnabled: true,
@@ -22,11 +27,14 @@ const DEFAULTS = {
     debugMode: false,
     defaultPlaybackSpeed: 1,
     wheelPlaybackControls: true,
+    playbackWheelSensitivity: 1,
+    volumeWheelSensitivity: 2,
     splitPlayerView: true,
 };
 
 const $ = (id) => document.getElementById(id);
 let debugDataLoaded = false;
+let providerDescriptors = [];
 let promptDefaults = {
     defaultPrompt: FALLBACK_DEFAULT_PROMPT,
     defaultCompressionRatio: 5,
@@ -43,7 +51,21 @@ function setStatus(el, text, kind) {
 
 async function sendNative(message) {
     try {
-        return await browser.runtime.sendNativeMessage(message);
+        const extensionUrl = typeof browser.runtime.getURL === "function"
+            ? browser.runtime.getURL("")
+            : "";
+        const request = extensionUrl.startsWith("chrome-extension://")
+            ? browser.runtime.sendNativeMessage(CHROME_NATIVE_HOST, message)
+            : browser.runtime.sendNativeMessage(message);
+        // Companion未導入・停止時にも設定画面のボタンを操作できるよう、
+        // 状態確認だけで初期化全体を永久に止めない。
+        return await Promise.race([
+            request,
+            new Promise((resolve) => window.setTimeout(
+                () => resolve({ ok: false, error: "Local Companionの応答がありません" }),
+                5000,
+            )),
+        ]);
     } catch (err) {
         return { ok: false, error: String(err) };
     }
@@ -54,12 +76,37 @@ function showVersion() {
     $("version-note").textContent = `v${manifest.version}`;
 }
 
+// Companionが返す能力一覧から選択肢を作る。接続前・旧Safari版では既定の
+// Gemini項目を残すため、設定画面そのものが使えなくなることはない。
+async function loadProviders() {
+    const response = await sendNative({ type: "listProviders" });
+    if (!response || !response.ok || !Array.isArray(response.providers) || !response.providers.length) return;
+    providerDescriptors = response.providers;
+    const select = $("provider");
+    const previous = select.value;
+    select.replaceChildren(...providerDescriptors.map((provider) => {
+        const option = document.createElement("option");
+        option.value = provider.id;
+        option.textContent = provider.displayName || provider.id;
+        return option;
+    }));
+    if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+}
+
+function updateProviderFields() {
+    const provider = providerDescriptors.find((item) => item.id === $("provider").value);
+    if (!provider) return;
+    $("api-key").placeholder = provider.credentialLabel || "APIキー";
+    if (!$("model").value.trim()) $("model").value = provider.defaultModel || "";
+}
+
 function applyDebugMode(enabled) {
     document.body.classList.toggle("debug-mode", !!enabled);
-    // ログやKeychain状態は取得コストがあるため、デバッグ表示を初めて開いた時だけ読む。
+    // ログと診断情報は取得コストがあるため、デバッグ表示を初めて開いた時だけ読む。
+    // API認証情報の状態は通常画面に表示するため、initとプロバイダー変更時に別途読む。
     if (enabled && !debugDataLoaded) {
         debugDataLoaded = true;
-        Promise.all([refreshKeyStatus(), refreshDebugStatus(), refreshLogs()]);
+        Promise.all([refreshDebugStatus(), refreshLogs()]);
     }
 }
 
@@ -71,12 +118,17 @@ async function loadSettings() {
         // background 再起動中でも設定画面を使えるよう、同内容のフォールバックを使う。
     }
     // 非機密設定は WebExtension 共通の storage.local へ保存する。
-    const cfg = { ...DEFAULTS, ...(await browser.storage.local.get(Object.keys(DEFAULTS))) };
-    if (cfg.geminiModel === "gemini-3.5-flash") {
-        cfg.geminiModel = DEFAULTS.geminiModel;
-        await browser.storage.local.set({ geminiModel: cfg.geminiModel });
+    const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel"]);
+    const cfg = { ...DEFAULTS, ...stored };
+    if (!stored.aiModel && stored.geminiModel) cfg.aiModel = stored.geminiModel;
+    if (cfg.aiModel === "gemini-3.5-flash") cfg.aiModel = DEFAULTS.aiModel;
+    if (!stored.aiModel || stored.geminiModel) {
+        // backgroundが停止中でもpopup単独でv1設定を一度だけ移行できるようにする。
+        await browser.storage.local.set({ aiProvider: cfg.aiProvider, aiModel: cfg.aiModel });
+        if (stored.geminiModel) await browser.storage.local.remove("geminiModel");
     }
-    $("model").value = cfg.geminiModel;
+    $("provider").value = cfg.aiProvider;
+    $("model").value = cfg.aiModel;
     $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
         ? cfg.customPrompt
         : promptDefaults.defaultPrompt;
@@ -91,6 +143,8 @@ async function loadSettings() {
     $("debug-mode").checked = cfg.debugMode;
     $("default-playback-speed").value = String(normalizedPlaybackSpeed(cfg.defaultPlaybackSpeed));
     $("wheel-playback-controls").checked = cfg.wheelPlaybackControls;
+    $("playback-wheel-sensitivity").value = String(normalizedWheelSensitivity(cfg.playbackWheelSensitivity, 1));
+    $("volume-wheel-sensitivity").value = String(normalizedWheelSensitivity(cfg.volumeWheelSensitivity, 2));
     $("split-player-view").checked = cfg.splitPlayerView;
     // 廃止した詳細要約用設定は、新しい圧縮率方式で誤用しないよう削除する。
     await browser.storage.local.remove("customDetailPrompt");
@@ -102,6 +156,13 @@ function normalizedPlaybackSpeed(value) {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0
         ? Math.round(Math.min(4, Math.max(0.1, parsed)) * 10) / 10 : 1;
+}
+
+function normalizedWheelSensitivity(value, fallback) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed)
+        ? Math.round(Math.min(4, Math.max(0.25, parsed)) * 4) / 4
+        : fallback;
 }
 
 function normalizedCompressionRatio() {
@@ -122,13 +183,19 @@ function updateCompressionHelp() {
 }
 
 async function saveSettings() {
-    const model = $("model").value.trim() || DEFAULTS.geminiModel;
+    const provider = $("provider").value || DEFAULTS.aiProvider;
+    const model = $("model").value.trim() || DEFAULTS.aiModel;
     const compressionRatio = normalizedCompressionRatio();
     $("compression-ratio").value = String(compressionRatio);
     const defaultPlaybackSpeed = normalizedPlaybackSpeed($("default-playback-speed").value);
     $("default-playback-speed").value = String(defaultPlaybackSpeed);
+    const playbackWheelSensitivity = normalizedWheelSensitivity($("playback-wheel-sensitivity").value, 1);
+    const volumeWheelSensitivity = normalizedWheelSensitivity($("volume-wheel-sensitivity").value, 2);
+    $("playback-wheel-sensitivity").value = String(playbackWheelSensitivity);
+    $("volume-wheel-sensitivity").value = String(volumeWheelSensitivity);
     const settings = {
-        geminiModel: model,
+        aiProvider: provider,
+        aiModel: model,
         customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
         compressionRatio,
         cacheEnabled: $("cache-enabled").checked,
@@ -137,6 +204,8 @@ async function saveSettings() {
         debugMode: $("debug-mode").checked,
         defaultPlaybackSpeed,
         wheelPlaybackControls: $("wheel-playback-controls").checked,
+        playbackWheelSensitivity,
+        volumeWheelSensitivity,
         splitPlayerView: $("split-player-view").checked,
     };
     await browser.storage.local.set(settings);
@@ -147,7 +216,12 @@ async function saveSettings() {
 
 async function refreshKeyStatus() {
     // APIキーの値そのものは受け取らず、Keychain に存在するかだけを表示する。
-    const res = await sendNative({ type: "getStatus" });
+    const provider = $("provider").value || DEFAULTS.aiProvider;
+    const res = await sendNative({ type: "getStatus", provider });
+    if (!res || !res.ok) {
+        setStatus($("key-status"), "状態を確認できません", "warn");
+        return;
+    }
     const keychainError = res && res.ok && res.keychainOk === false;
     const label = keychainError
         ? `Keychainエラー（${res.keychainStatus}）`
@@ -207,9 +281,18 @@ async function refreshDebugStatus() {
 async function init() {
     // DOM 構築後に一度だけ設定を読み、以後は明示的な保存操作で反映する。
     showVersion();
+    await loadProviders();
     await loadSettings();
+    updateProviderFields();
+    void refreshKeyStatus();
 
     $("debug-mode").addEventListener("change", (event) => applyDebugMode(event.target.checked));
+    $("provider").addEventListener("change", async () => {
+        const provider = providerDescriptors.find((item) => item.id === $("provider").value);
+        if (provider) $("model").value = provider.defaultModel || $("model").value;
+        updateProviderFields();
+        void refreshKeyStatus();
+    });
     $("save-settings").addEventListener("click", saveSettings);
 
     $("reset-prompt").addEventListener("click", () => { $("prompt").value = promptDefaults.defaultPrompt; });
@@ -246,7 +329,8 @@ async function init() {
             setStatus($("key-status"), "キーを入力してください", "warn");
             return;
         }
-        const res = await sendNative({ type: "setApiKey", apiKey: key });
+        const provider = $("provider").value || DEFAULTS.aiProvider;
+        const res = await sendNative({ type: "setCredential", provider, apiKey: key });
         if (res && res.ok) {
             $("api-key").value = "";
             setStatus($("key-status"), "保存しました", "ok");
@@ -258,7 +342,8 @@ async function init() {
         }
     });
     $("delete-key").addEventListener("click", async () => {
-        await sendNative({ type: "deleteApiKey" });
+        const provider = $("provider").value || DEFAULTS.aiProvider;
+        await sendNative({ type: "deleteCredential", provider });
         await refreshKeyStatus();
     });
 }

@@ -1,0 +1,13 @@
+[package]
+name = "youyaku-companion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+youyaku-core = { path = "../../crates/youyaku-core" }
+youyaku-protocol = { path = "../../crates/youyaku-protocol" }
+youyaku-provider-gemini = { path = "../../crates/youyaku-provider-gemini" }
+youyaku-secrets = { path = "../../crates/youyaku-secrets" }

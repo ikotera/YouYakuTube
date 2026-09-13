@@ -13,7 +13,12 @@
 
 "use strict";
 
-const BACKGROUND_BUILD = "bg-20260911-player-host-speed-sync";
+// Safariは`browser`、Chromeは`chrome`を公開する。製品コードではWebExtension
+// 標準に近い`browser`へ統一し、プラットフォーム差をこの1行で吸収する。
+if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
+
+const BACKGROUND_BUILD = "bg-20260912-live-player-validation";
+const CHROME_NATIVE_HOST = "com.youyakutube.companion";
 const CACHE_SCHEMA_VERSION = "caption-v5";
 const LOG_KEY = "youyaku:logs";
 const MAX_LOGS = 500;
@@ -21,7 +26,8 @@ const LOG_MIRROR_BATCH_SIZE = 20;
 const LOG_MIRROR_DELAY_MS = 1200;
 
 const DEFAULTS = {
-    geminiModel: "gemini-3.1-flash-lite",
+    aiProvider: "gemini",
+    aiModel: "gemini-3.1-flash-lite",
     promptVersion: "v3-strict-compression",
     language: "ja",
     cacheEnabled: true,
@@ -74,16 +80,45 @@ function withBackgroundDeadline(promise, timeoutMs, stage) {
 }
 
 async function loadConfig() {
-    const stored = await withBackgroundDeadline(browser.storage.local.get(Object.keys(DEFAULTS)), 15000, "設定の読み込み");
+    const stored = await withBackgroundDeadline(
+        browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel"]),
+        15000,
+        "設定の読み込み",
+    );
     const cfg = { ...DEFAULTS, ...stored };
 
-    // 過去の既定モデルを保存済みの環境も安定版へ自動移行する。
-    if (cfg.geminiModel === "gemini-3.5-flash") {
-        cfg.geminiModel = DEFAULTS.geminiModel;
-        await withBackgroundDeadline(browser.storage.local.set({ geminiModel: cfg.geminiModel }), 5000, "モデル設定の更新");
+    // v1のGemini専用キーを、プロバイダー共通の設定名へ一度だけ移行する。
+    if (!stored.aiModel && stored.geminiModel) cfg.aiModel = stored.geminiModel;
+    if (cfg.aiModel === "gemini-3.5-flash") cfg.aiModel = DEFAULTS.aiModel;
+    if (!stored.aiModel || stored.geminiModel) {
+        await withBackgroundDeadline(
+            browser.storage.local.set({ aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }),
+            5000,
+            "AI設定の更新",
+        );
+        // 旧キーを残すとService Worker起動のたびに移行処理が走るため、
+        // 新設定の保存が完了してから削除する。
+        if (stored.geminiModel) {
+            await withBackgroundDeadline(
+                browser.storage.local.remove("geminiModel"),
+                5000,
+                "旧AI設定の削除",
+            );
+        }
     }
     cfg.compressionRatio = normalizeCompressionRatio(cfg.compressionRatio);
     return cfg;
+}
+
+// SafariのAPIはメッセージ1引数、ChromeはNative Messagingホスト名＋メッセージ
+// の2引数を取る。拡張URLのschemeで判定し、呼出側へ分岐を漏らさない。
+function sendNative(message) {
+    const extensionUrl = typeof browser.runtime.getURL === "function"
+        ? browser.runtime.getURL("")
+        : "";
+    return extensionUrl.startsWith("chrome-extension://")
+        ? browser.runtime.sendNativeMessage(CHROME_NATIVE_HOST, message)
+        : browser.runtime.sendNativeMessage(message);
 }
 
 // 字幕・プロンプト・タイトルが変われば必ず別キャッシュになる決定的fingerprint。
@@ -149,7 +184,8 @@ function cacheKeyFor(request, cfg, transcript, lengthPlan) {
     return [
         "cache:" + CACHE_SCHEMA_VERSION,
         request.videoId,
-        cfg.geminiModel,
+        cfg.aiProvider,
+        cfg.aiModel,
         cfg.promptVersion,
         cfg.language,
         `compression-${lengthPlan.compressionRatio}`,
@@ -276,7 +312,7 @@ async function clearLogs() {
     await browser.storage.local.remove(LOG_KEY);
     let native = null;
     try {
-        native = await browser.runtime.sendNativeMessage({
+        native = await sendNative({
             type: "clearLogFile",
             generation: logGeneration,
         });
@@ -307,7 +343,7 @@ async function flushLogMirrorQueue() {
     const entries = logMirrorQueue.splice(0, LOG_MIRROR_BATCH_SIZE);
     const generation = logGeneration;
     try {
-        const response = await browser.runtime.sendNativeMessage({
+        const response = await sendNative({
             type: "appendLogs",
             entries,
             generation,
@@ -482,16 +518,18 @@ async function summarize(request) {
                 videoId: request.videoId,
                 url: request.url,
                 details: {
-                    model: cfg.geminiModel,
+                    provider: cfg.aiProvider,
+                    model: cfg.aiModel,
                     transcriptLineCount: captions.lineCount,
                     compressionRatio,
                     sourceCharacters: lengthPlan.sourceCharacters,
                     targetCharacters: lengthPlan.targetCharacters,
                 },
             });
-            response = await withBackgroundDeadline(browser.runtime.sendNativeMessage({
+            response = await withBackgroundDeadline(sendNative({
                 type: "summarize",
-                model: cfg.geminiModel,
+                provider: cfg.aiProvider,
+                model: cfg.aiModel,
                 prompt: buildPrompt(cfg, request.title || "", lengthPlan),
                 transcript: captions.transcript,
             }), 450000, "ネイティブ要約処理");
@@ -660,8 +698,8 @@ function getSummaryJob(jobId) {
 // ---- 診断 -------------------------------------------------------------------
 
 async function debugStatus() {
-    const native = await browser.runtime.sendNativeMessage({ type: "getStatus" });
     const cfg = await loadConfig();
+    const native = await sendNative({ type: "getStatus", provider: cfg.aiProvider });
     const all = await browser.storage.local.get(null);
     const cacheKeys = Object.keys(all).filter((key) => key.startsWith("cache:"));
     const now = Date.now();
@@ -671,7 +709,8 @@ async function debugStatus() {
         backgroundBuild: BACKGROUND_BUILD,
         native,
         config: {
-            geminiModel: cfg.geminiModel,
+            aiProvider: cfg.aiProvider,
+            aiModel: cfg.aiModel,
             compressionRatio: cfg.compressionRatio,
             cacheEnabled: !!cfg.cacheEnabled,
             cacheTtlHours: cfg.cacheTtlHours,
@@ -709,10 +748,13 @@ async function setPlayerSetting(request, sender) {
     let url;
     try { url = new URL(sender?.url || ""); } catch (_) { return { ok: false, error: "invalid sender" }; }
     if (sender?.id !== browser.runtime.id || sender?.frameId !== 0 || !Number.isInteger(sender?.tab?.id) ||
-        url.hostname !== "www.youtube.com" || !["http:", "https:"].includes(url.protocol) || url.pathname !== "/watch" ||
-        url.searchParams.get("v") !== request.videoId || !validValue) {
+        url.hostname !== "www.youtube.com" || !["http:", "https:"].includes(url.protocol) ||
+        !validValue || typeof request.videoId !== "string" || !request.videoId) {
         return { ok: false, error: "invalid player request" };
     }
+    // sender.url はcontent scriptが最初に読み込まれたURLのまま残るブラウザーがある。
+    // ここでは送信元のorigin・拡張ID・タブだけを検証し、現在のwatch URLと動画IDは
+    // 実際に操作する同じタブのMAIN worldで直前に検証する。
     try {
         const results = await browser.scripting.executeScript({
             target: { tabId: sender.tab.id, frameIds: [0] },
@@ -725,14 +767,21 @@ async function setPlayerSetting(request, sender) {
 }
 
 function applyYouTubePlayerSetting(expectedVideoId, setting, value) {
-    // 実行待ちの間に別動画へ遷移した場合・広告中は触らない。
+    // 実行待ちの間に別動画へ遷移した場合は触らず、遷移完了後の再試行を促す。
     if (location.pathname !== "/watch" || new URL(location.href).searchParams.get("v") !== expectedVideoId) {
-        return { ok: false, error: "video changed" };
+        return { ok: false, error: "video changed", retryable: true };
     }
     const watch = document.querySelector("ytd-watch-flexy:not([hidden])");
-    if (watch?.getAttribute("video-id") !== expectedVideoId) return { ok: false, error: "player video changed" };
-    const player = watch.querySelector("#movie_player");
-    if (!player || player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting")) {
+    const player = watch?.querySelector("#movie_player");
+    if (!player) return { ok: false, error: "YouTube player unavailable", retryable: true };
+
+    // getVideoData() はSPA遷移後も旧IDを返し続けることがあるため、操作可否には使わない。
+    // ライブURLとwatch DOMが一致した時点で、画面に所属するプレイヤーを操作する。
+    const renderedVideoId = watch?.getAttribute("video-id") || "";
+    if (renderedVideoId !== expectedVideoId) {
+        return { ok: false, error: "watch page is still changing", retryable: true };
+    }
+    if (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting")) {
         return { ok: false, error: "YouTube player unavailable" };
     }
     if (setting === "playbackRate") {
@@ -741,8 +790,23 @@ function applyYouTubePlayerSetting(expectedVideoId, setting, value) {
         }
         // videoだけを書き換えず、設定メニューにも変更を通知するYouTube自身の経路を使う。
         player.setPlaybackRate(value);
-        if (Math.abs(player.getPlaybackRate() - value) > 0.001) {
-            return { ok: false, error: "YouTube rejected playback rate" };
+        const nativeRate = player.getPlaybackRate();
+        if (Math.abs(nativeRate - value) > 0.001) {
+            // 現在のYouTube内部APIは0.25未満を0.25倍、2倍超を2倍へ丸める。
+            // その範囲外だけはHTMLMediaElementへ直接適用し、0.1〜4倍という
+            // YouYakuTubeの操作範囲を維持する。標準メニュー表示はnativeRateのまま。
+            const video = player.querySelector("video");
+            if (!video) return { ok: false, error: "video element unavailable" };
+            try {
+                video.defaultPlaybackRate = value;
+                video.playbackRate = value;
+            } catch (_) {
+                return { ok: false, error: "custom playback rate rejected" };
+            }
+            if (Math.abs(video.playbackRate - value) > 0.001) {
+                return { ok: false, error: "custom playback rate rejected" };
+            }
+            return { ok: true, syncMode: "media-element-fallback", nativeRate, appliedRate: value };
         }
     } else if (setting === "volume") {
         if (typeof player.setVolume !== "function" || typeof player.unMute !== "function" || typeof player.mute !== "function") {

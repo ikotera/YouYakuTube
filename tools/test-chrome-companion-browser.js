@@ -1,0 +1,104 @@
+// Chromeへ実拡張とRust Companionを同時に読み込み、Native Messaging境界を
+// agent-browserで検証する。Gemini APIや実APIキーには接続しない。
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const root = path.join(__dirname, "..");
+const extension = path.join(root, "dist", "chrome");
+const executable = path.join(
+    root,
+    "native",
+    "target",
+    "debug",
+    process.platform === "win32" ? "youyaku-companion.exe" : "youyaku-companion",
+);
+const extensionId = "pcmdploibdkffomopenpcajnincmajkl";
+const session = `youyakutube-companion-${process.pid}`;
+
+if (process.platform !== "darwin") {
+    // Windows版ChromeはNative Messagingホストをレジストリから探索するため、
+    // ユーザー設定を変えない専用テスト登録処理を別途用意する必要がある。
+    throw new Error("この分離プロファイルE2E試験は現在macOS専用です。");
+}
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "youyakutube-chrome-profile-"));
+
+function run(args, options = {}) {
+    const result = spawnSync("agent-browser", ["--session", session, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: options.timeout || 30000,
+    });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return result.stdout.trim();
+}
+
+function evaluate(script) {
+    const raw = run(["eval", "--json", script]);
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed.success, true, parsed.error || raw);
+    return parsed.data.result;
+}
+
+try {
+    assert.ok(fs.existsSync(path.join(extension, "manifest.json")), "Chrome生成物がありません");
+    assert.ok(fs.existsSync(executable), "Rust Companionがありません");
+
+    // Chrome for Testingはこのプロファイル直下の定義を読む。テスト終了時に
+    // プロファイルごと消すため、ユーザーの通常Chrome設定を変更しない。
+    const hosts = path.join(profile, "NativeMessagingHosts");
+    fs.mkdirSync(hosts, { recursive: true });
+    const hostManifest = {
+        name: "com.youyakutube.companion",
+        description: "YouYakuTube Local Companion test host",
+        path: executable,
+        type: "stdio",
+        allowed_origins: [`chrome-extension://${extensionId}/`],
+    };
+    fs.writeFileSync(
+        path.join(hosts, "com.youyakutube.companion.json"),
+        `${JSON.stringify(hostManifest, null, 2)}\n`,
+    );
+
+    run([
+        "--profile", profile,
+        "--extension", extension,
+        "open", `chrome-extension://${extensionId}/popup.html`,
+    ], { timeout: 60000 });
+
+    const ping = evaluate(`new Promise((resolve) => {
+        chrome.runtime.sendNativeMessage(
+            "com.youyakutube.companion",
+            { type: "ping", requestId: "browser-ping" },
+            (response) => resolve(response || { ok: false, error: chrome.runtime.lastError?.message })
+        );
+    })`);
+    assert.equal(ping.ok, true, JSON.stringify(ping));
+    assert.equal(ping.requestId, "browser-ping");
+    assert.equal(ping.protocolVersion, 1);
+
+    const providers = evaluate(`new Promise((resolve) => {
+        chrome.runtime.sendNativeMessage(
+            "com.youyakutube.companion",
+            { type: "listProviders", requestId: "browser-providers" },
+            (response) => resolve(response || { ok: false, error: chrome.runtime.lastError?.message })
+        );
+    })`);
+    assert.equal(providers.ok, true, JSON.stringify(providers));
+    assert.ok(providers.providers.some((provider) => provider.id === "gemini"));
+
+    console.log("Chrome extension + Rust Companion: ping and provider discovery passed");
+} finally {
+    // closeが失敗しても一時プロファイルの掃除は続ける。
+    spawnSync("agent-browser", ["--session", session, "close"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 15000,
+    });
+    fs.rmSync(profile, { recursive: true, force: true });
+}

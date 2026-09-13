@@ -26,6 +26,8 @@ Products/
 
 # JavaScript tooling
 node_modules/
+dist/
+native/target/
 
 # Local environment
 .env

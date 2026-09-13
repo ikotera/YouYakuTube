@@ -79,7 +79,7 @@ async function main() {
     assert(prompt.includes("最優先の必須条件") && prompt.includes("内部で調整"),
         "生成プロンプトの文字数制約が十分に強くない");
 
-    const cfg = { geminiModel: "model", promptVersion: "v", language: "ja", customPrompt: "" };
+    const cfg = { aiProvider: "gemini", aiModel: "model", promptVersion: "v", language: "ja", customPrompt: "" };
     const request = { videoId: "abcdefghijk", title: "title" };
     const key10 = context.cacheKeyFor(request, cfg, "transcript", long);
     const key20 = context.cacheKeyFor(request, cfg, "transcript", { ...long, compressionRatio: 20 });

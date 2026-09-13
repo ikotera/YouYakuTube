@@ -1,21 +1,26 @@
 # YouYakuTube
 
-YouYakuTube は、YouTube の文字起こしを取得して Gemini で日本語要約を作る Safari Web Extension です。macOS と iOS の共通 Xcode プロジェクトとして構成されています。
+YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v1.0.2` は、動画ページ上の YouTube 公式文字起こし DOM を読み取る方式に限定しています。字幕 URL の直接取得、InnerTube、YouTube 内蔵 Gemini パネルの自動操作、一覧サムネイルへのボタン追加は使用しません。
+現行版 `v2.0.7` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+
+現在はGeminiプロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
 ## 主な機能
 
 - 動画ページを開いた時の自動要約
 - YouTube の自動再生抑制
+- 透明背景のブランドロゴと、YouTubeの配色へ追従するデスクトップ操作列
 - デスクトップ版の速度・音量ボタン、横／縦ホイール操作、既定再生速度
+- YouTubeのSPA動画切替中に生じる内部プレイヤーの更新遅延を吸収する速度・音量同期再試行
+- 履歴上の古い送信元URLや内部動画IDに依存せず、操作直前のライブページを検証するプレイヤー同期
 - 動画を上部へ固定し、コメントなどを残りの領域でスクロールする表示
 - 字幕量に連動する圧縮率指定（既定5倍）
 - GUI に表示される編集可能な既定要約プロンプト
 - 時刻リンク付きの重要ポイント
 - 動画タイトルへの答えを示す一文の結語
 - 24時間の端末内キャッシュ
-- Gemini 3.1 Flash Lite 向けの送信間隔制御
+- Safariネイティブ経路におけるGemini 3.1 Flash Lite向けの送信間隔制御
 - API キーの Keychain 保存
 - デバッグモード時の診断情報と JSONL ログ
 
@@ -24,20 +29,27 @@ YouYakuTube は、YouTube の文字起こしを取得して Gemini で日本語�
 ```mermaid
 flowchart LR
     A["content.js<br>字幕DOM・画面UI"] --> B["background.js<br>キャッシュ・重複排除"]
-    B --> C["SafariWebExtensionHandler.swift<br>Keychain・送信間隔制御"]
-    C --> D["Gemini generateContent"]
+    B --> C{"実行ブラウザー"}
+    C -->|"Safari"| D["SafariWebExtensionHandler.swift<br>Keychain"]
+    C -->|"Chrome"| E["Rust Local Companion<br>Keychain / Credential Manager"]
+    D --> F["選択したAIプロバイダー"]
+    E --> F
 ```
 
 1. `content.js` が文字起こしパネルをスクロールなしで開きます。
 2. 旧形式と新形式の字幕 DOM を読み、動画尺に対する完全性を検査します。
 3. `background.js` が同じ要求を一つへまとめ、キャッシュを確認します。
-4. ネイティブハンドラが Keychain の API キーを使って Gemini を呼び出します。
-5. 結果を YouTube ページ内の要約パネルへ表示します。
+4. ネイティブ処理がOSの秘密情報保管庫から選択中プロバイダーの認証情報を読みます。
+5. 端末から選択したAI APIを直接呼び出します。運営者サーバーは経由しません。
+6. 結果を YouTube ページ内の要約パネルへ表示します。
 
 ## 必要環境
 
 - Xcode
 - Safari
+- Rust 1.88以降（Chrome Companion開発時）
+- Node.js（Chromeパッケージ生成とテスト）
+- agent-browser（実Chrome＋Companionの開発時E2E試験）
 - Gemini API キー
 - 任意: `FOT-BudoStd-L.otf`
 
@@ -45,12 +57,29 @@ FOT-Budo はリポジトリへ同梱しません。ビルド時に `~/Library/Fo
 
 ## セットアップ
 
+### Safari
+
 1. `YouYakuTube.xcodeproj` を Xcode で開きます。
 2. macOS または iOS の App スキームをビルドします。
 3. Safari の機能拡張設定で YouYakuTube を有効にします。
 4. Safari ツールバーの YouYakuTube ポップアップを開きます。
-5. API キーを初めて保存する場合はデバッグモードをオンにし、APIキー欄から保存します。
+5. 通常表示されるAPI認証情報欄からAPIキーを保存します。
 6. 必要に応じて圧縮率、要約プロンプト、モデル、キャッシュ、動画ページの動作を設定します。
+
+### Chrome開発版
+
+```bash
+npm run build:chrome
+npm run build:companion
+npm run install:companion:macos
+```
+
+1. Chromeの拡張機能管理画面でデベロッパーモードを有効にします。
+2. 「パッケージ化されていない拡張機能を読み込む」で`dist/chrome`を選択します。
+3. macOSでは`npm run install:companion:macos`でNative Messagingホストを登録します。
+4. 設定画面からGemini APIキーを保存します。
+
+開発版の固定Chrome拡張IDは`pcmdploibdkffomopenpcajnincmajkl`です。Native Messagingの登録定義は`native/packaging/chrome`にもあります。Chrome Web Store提出時は`YOUYAKUTUBE_CHROME_STORE=1 npm run build:chrome`として開発キーを除外します。一般配布用の署名済みmacOS／Windowsインストーラーは未実装です。
 
 ## 設定
 
@@ -58,18 +87,23 @@ FOT-Budo はリポジトリへ同梱しません。ビルド時に `~/Library/Fo
 |---|---:|---|
 | 動画ページを開いたら自動的に要約する | オン | watch ページの準備後に要約を開始 |
 | 動画の自動再生をしない | オン | 初回再生だけを停止し、ユーザーの再生操作は尊重 |
-| デバッグモード | オフ | 内部ビルド番号、APIキー、ログ、診断を表示 |
+| デバッグモード | オフ | 内部ビルド番号、ログ、診断を表示。API認証情報欄は通常時も表示 |
 | 要約の圧縮率 | 5倍 | 字幕本文の文字数 ÷ 要約本文の目標文字数。2〜100倍を1倍刻みで指定 |
 | デフォルトの再生速度 | 1倍 | デスクトップ動画を開く際に適用。0.1〜4倍、0.1倍刻み |
 | ホイールで速度・音量を変更 | オン | 動画・追加ボタン上のみ有効。右／左で速度±0.1倍、上／下で音量±1%。YouTubeの速度設定と音量スライダーも同期 |
+| 再生速度ホイール感度 | 1倍 | 0.25〜4倍。高くすると同じホイール移動量で速度が多く変化 |
+| 音量ホイール感度 | 2倍 | 0.25〜4倍。機種ごとのホイール入力差を補正 |
 | 動画を上部に固定 | オン | デスクトップのみ。横幅と動画の縦横比に応じ、検索バーを除く画面全体まで拡大。コメントは残りの領域でスクロール（領域がなくなる場合あり） |
 | 要約プロンプト | 既定文を表示 | GUI 上で既定文を直接微調整可能 |
-| モデル | `gemini-3.1-flash-lite` | Gemini API のモデルコード |
+| AIプロバイダー | `gemini` | Local Companionが公開するプロバイダーから選択 |
+| モデル | `gemini-3.1-flash-lite` | 選択したAI APIのモデルコード |
 | キャッシュ | オン | 字幕・タイトル・設定を含むキーで24時間保存 |
 
 圧縮率5倍は、時刻タグと空白を除いた字幕本文に対し、要約本文をおおむね1/5にする指定です。Gemini の出力は確率的ですが、目標値の±10%を必須範囲として強く指示します。短い動画は構造を保つため最低300文字、極端な長文を避けるため最大20,000文字に調整します。
 
-動画横の操作は `YouYakuTube → 速度＋ → 速度− → 音量＋ → 音量− → 現在値 → 動画固定` の順です。ここで変えた速度はその動画で使用し、次の動画には設定画面の既定速度を適用します。速度・音量操作では再生開始やシークは行いません。広告中は操作を停止し、本編へ戻った際に速度を再適用します。
+動画横の操作は `ロゴ＋YouYakuTube → 速度＋ → 速度− → X倍 → 音量＋ → 音量− → 音量Y% → 動画固定` の順です。ブランド部分には青いボタン背景を設けず、YouTubeの明暗テーマになじむ文字色を使います。ここで変えた速度はその動画で使用し、次の動画には設定画面の既定速度を適用します。速度・音量操作では再生開始やシークは行いません。広告中は操作を停止し、本編へ戻った際に速度を再適用します。YouTube内部APIが受理する0.25〜2倍では標準設定と同期し、その範囲外では動画要素へ直接適用します。
+
+動画固定ボタンは、`design/concepts/video-pin-pictogram-candidates-v2.svg` のS5を基にした「画面＋中央の押しピン」のアイコンです。オフ時はアイコン全体をグレー表示します。採用ロゴの原画は `design/final/youyakutube-logo-source.png`、透明化した配布用原版は `design/final/youyakutube-logo-transparent-v2.png` です。拡張機能用の各サイズは透明な余白を維持して生成します。
 
 ホイール操作はコメント欄・要約本文・入力欄では働きません。上下分割は全画面表示、ピクチャーインピクチャー（Picture-in-Picture）、幅700px未満または高さ500px未満のウィンドウで一時解除します。iOS／モバイル版のページには今回のデスクトップ再生操作を適用しません。
 
@@ -79,9 +113,10 @@ v1.0.2以降、通常表示から動画固定をオンにすると、YouTube自�
 
 ## セキュリティ
 
-- API キーは拡張ネイティブ側の Keychain に保存します。
+- APIキーはAppleではKeychain、WindowsではCredential Managerへ保存します。
 - API キーを Web ページ、`browser.storage.local`、要約結果、ログへ出しません。
-- Gemini へ送る動画内容は、YouTube ページから取得した字幕テキストです。
+- 選択したAI APIへ送る動画内容は、YouTubeページから取得した字幕テキストです。
+- Chrome Companionはlocalhostポートを開かず、Chromeとの標準入出力だけを使います。
 - ログは認証情報らしいフィールドを除外し、最大サイズを超えると古い行を削ります。
 
 ## 開発時の確認
@@ -96,6 +131,10 @@ node "tools/test-compression.js"
 node "tools/test-playback-browser.js"
 # Chromeの実拡張で音量同期・通信を検証（字幕とnative応答はfixture、Gemini通信なし）
 node "tools/test-extension-browser.js"
+npm run build:chrome
+npm run test:companion
+npm run test:rust
+npm run test:chrome-companion
 git diff --check
 ```
 
@@ -111,4 +150,4 @@ xcodebuild \
   build
 ```
 
-現在の設計判断は `docs/IMPLEMENTATION_PLAN.md`、iOS 版の開発計画は `docs/IOS_IMPLEMENTATION_PLAN.md`、Simulator の実行手順は `docs/IOS_SIMULATOR_RUNBOOK.md`、調査履歴は `docs/DEBUGGING_HISTORY.md`、残課題は `docs/OPEN_ISSUES.md` を参照してください。
+2.0.0の構成と移行段階は`docs/V2_ARCHITECTURE.md`を参照してください。v1系の設計判断は`docs/IMPLEMENTATION_PLAN.md`、iOS版の検証計画は`docs/IOS_IMPLEMENTATION_PLAN.md`、Simulatorの実行手順は`docs/IOS_SIMULATOR_RUNBOOK.md`、調査履歴は`docs/DEBUGGING_HISTORY.md`、残課題は`docs/OPEN_ISSUES.md`に残しています。

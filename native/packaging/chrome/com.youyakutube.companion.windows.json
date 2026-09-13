@@ -1,0 +1,9 @@
+{
+  "name": "com.youyakutube.companion",
+  "description": "YouYakuTube Local Companion",
+  "path": "C:\\Program Files\\YouYakuTube\\youyaku-companion.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

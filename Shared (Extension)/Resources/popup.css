@@ -38,6 +38,19 @@ body {
     min-width: 0;
 }
 
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.brand-logo {
+    width: 34px;
+    height: 24px;
+    object-fit: cover;
+    border-radius: 5px;
+}
+
 .header-actions {
     display: flex;
     flex-direction: column;
@@ -90,6 +103,7 @@ body:not(.debug-mode) .debug-only {
 input[type="text"],
 input[type="password"],
 input[type="number"],
+select,
 textarea {
     width: 100%;
     box-sizing: border-box;
@@ -100,6 +114,11 @@ textarea {
     background: rgba(128, 128, 128, 0.06);
     color: inherit;
     resize: vertical;
+}
+
+select {
+    appearance: auto;
+    margin: 4px 0 10px;
 }
 
 .number-row {

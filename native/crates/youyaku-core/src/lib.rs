@@ -1,0 +1,141 @@
+//! YouYakuTube のAIプロバイダーに依存しない中核型。
+//!
+//! WebExtensionやOS固有コードからGeminiなどの固有仕様を切り離すため、
+//! 要約要求、応答、プロバイダー能力、統一エラーをこのcrateに集約する。
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// 設定画面へ表示できる、AIプロバイダーの静的な能力情報。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDescriptor {
+    pub id: String,
+    pub display_name: String,
+    pub default_model: String,
+    pub credential_label: String,
+}
+
+/// プロバイダーへ渡す共通要約要求。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryRequest {
+    pub model: String,
+    pub prompt: String,
+    pub transcript: String,
+}
+
+/// プロバイダーから返る共通要約応答。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryResponse {
+    pub text: String,
+}
+
+/// 各APIの異なる失敗を、拡張機能が一貫して扱える分類へ正規化する。
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum ProviderError {
+    #[error("認証情報が無効です: {0}")]
+    Authentication(String),
+    #[error("APIのレート上限に達しました: {0}")]
+    RateLimit(String),
+    #[error("AIプロバイダーとの通信に失敗しました: {0}")]
+    Network(String),
+    #[error("AIプロバイダーが不正な応答を返しました: {0}")]
+    InvalidResponse(String),
+    #[error("要約要求が不正です: {0}")]
+    InvalidRequest(String),
+    #[error("AIプロバイダーでエラーが発生しました: {0}")]
+    Remote(String),
+}
+
+impl ProviderError {
+    /// JavaScript側のエラー表示と再試行判断に使う安定した識別子。
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Authentication(_) => "authentication",
+            Self::RateLimit(_) => "rate-limit",
+            Self::Network(_) => "network",
+            Self::InvalidResponse(_) => "invalid-response",
+            Self::InvalidRequest(_) => "invalid-request",
+            Self::Remote(_) => "provider",
+        }
+    }
+}
+
+/// Gemini、将来のOpenAI互換APIなどが実装する最小インターフェース。
+pub trait AiProvider: Send + Sync {
+    fn descriptor(&self) -> ProviderDescriptor;
+
+    /// `credential`はOSの秘密情報保管庫から読み出した直後の値だけを受け取る。
+    /// 実装はログやエラー本文へ認証情報を含めてはならない。
+    fn summarize(
+        &self,
+        request: &SummaryRequest,
+        credential: &str,
+    ) -> Result<SummaryResponse, ProviderError>;
+}
+
+/// プロバイダーIDから実装を選ぶ登録表。
+///
+/// 分岐をアプリ全体へ散らさず、この登録表へ実装を追加するだけで対応APIを増やす。
+#[derive(Default)]
+pub struct ProviderRegistry {
+    providers: BTreeMap<String, Arc<dyn AiProvider>>,
+}
+
+impl ProviderRegistry {
+    pub fn register<P: AiProvider + 'static>(&mut self, provider: P) {
+        let descriptor = provider.descriptor();
+        self.providers.insert(descriptor.id, Arc::new(provider));
+    }
+
+    pub fn descriptors(&self) -> Vec<ProviderDescriptor> {
+        self.providers
+            .values()
+            .map(|provider| provider.descriptor())
+            .collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<dyn AiProvider>> {
+        self.providers.get(id).cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct EchoProvider;
+
+    impl AiProvider for EchoProvider {
+        fn descriptor(&self) -> ProviderDescriptor {
+            ProviderDescriptor {
+                id: "echo".into(),
+                display_name: "Echo".into(),
+                default_model: "echo-1".into(),
+                credential_label: "Token".into(),
+            }
+        }
+
+        fn summarize(
+            &self,
+            request: &SummaryRequest,
+            _credential: &str,
+        ) -> Result<SummaryResponse, ProviderError> {
+            Ok(SummaryResponse {
+                text: request.transcript.clone(),
+            })
+        }
+    }
+
+    #[test]
+    fn registry_selects_provider_without_provider_specific_branching() {
+        let mut registry = ProviderRegistry::default();
+        registry.register(EchoProvider);
+
+        assert_eq!(registry.descriptors()[0].id, "echo");
+        assert!(registry.get("echo").is_some());
+        assert!(registry.get("missing").is_none());
+    }
+}
