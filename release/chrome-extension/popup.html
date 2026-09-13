@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+</head>
+<body>
+    <header class="popup-header">
+        <div class="title-block">
+            <div class="brand-row">
+                <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
+                <h1>YouYakuTube</h1>
+            </div>
+            <p id="version-note" class="version-note">v2.0.8</p>
+            <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
+        </div>
+        <div class="header-actions">
+            <button id="save-settings" class="primary">設定を保存</button>
+            <span id="saved-note" class="status"></span>
+        </div>
+    </header>
+
+    <main>
+        <section>
+            <h2>詳細</h2>
+            <label class="checkbox"><input type="checkbox" id="auto-summarize-on-watch-open"> 動画ページを開いたら自動的に要約する</label>
+            <label class="checkbox"><input type="checkbox" id="pause-on-watch-open"> 動画の自動再生をしない</label>
+            <label class="checkbox"><input type="checkbox" id="debug-mode"> デバッグモード</label>
+        </section>
+
+        <section>
+            <h2>動画の再生（デスクトップ）</h2>
+            <label for="default-playback-speed">デフォルトの再生速度</label>
+            <div class="number-row">
+                <input type="number" id="default-playback-speed" min="0.1" max="4" step="0.1" inputmode="decimal">
+                <span>倍</span>
+            </div>
+            <label class="checkbox"><input type="checkbox" id="wheel-playback-controls"> 動画・操作ボタン上のホイールで速度と音量を変更</label>
+            <label for="playback-wheel-sensitivity">再生速度ホイール感度</label>
+            <div class="number-row">
+                <input type="number" id="playback-wheel-sensitivity" min="0.25" max="4" step="0.25" inputmode="decimal">
+                <span>倍</span>
+            </div>
+            <label for="volume-wheel-sensitivity">音量ホイール感度</label>
+            <div class="number-row">
+                <input type="number" id="volume-wheel-sensitivity" min="0.25" max="4" step="0.25" inputmode="decimal">
+                <span>倍</span>
+            </div>
+            <p class="muted">横ホイール：右で速度アップ、左でダウン（0.1倍刻み）。縦ホイール：上で音量アップ、下でダウン（1%刻み）。コメント上では通常スクロールします。</p>
+            <p class="muted">感度は0.25〜4倍です。標準値は速度1倍、音量2倍です。高くすると同じホイール移動量で複数段進みます。</p>
+            <label class="checkbox"><input type="checkbox" id="split-player-view"> 動画を上部に固定してコメントをスクロール</label>
+            <p class="muted">全画面表示・小さいウィンドウでは固定を一時解除します。動画横の「動画固定」ボタンでも切り替えられます。</p>
+        </section>
+
+        <section>
+            <h2>要約の圧縮率</h2>
+            <div class="number-row">
+                <input type="number" id="compression-ratio" min="2" max="100" step="1" inputmode="numeric">
+                <span>倍</span>
+            </div>
+            <p id="compression-help" class="muted"></p>
+            <p class="muted">3〜5倍: かなり詳しく、8〜12倍: 標準、15〜25倍: 簡潔。30倍以上: 概要中心の目安です。</p>
+        </section>
+
+        <section>
+            <h2>要約プロンプト</h2>
+            <textarea id="prompt" rows="12" spellcheck="true"></textarea>
+            <div class="row">
+                <button id="reset-prompt">既定に戻す</button>
+            </div>
+            <p class="muted">この文面に動画タイトル、字幕文字数、圧縮率から求めた目標文字数、JSON出力形式を自動的に追加して Gemini へ送信します。</p>
+        </section>
+
+        <section>
+            <h2>モデル</h2>
+            <label for="provider">AIプロバイダー</label>
+            <select id="provider">
+                <option value="gemini">Google Gemini</option>
+            </select>
+            <label for="model">モデル名</label>
+            <input type="text" id="model" placeholder="gemini-3.1-flash-lite">
+            <p class="muted">プロバイダー固有の通信はLocal Companion内に分離されます。現在はGeminiに対応します。</p>
+        </section>
+
+        <section>
+            <h2>キャッシュ</h2>
+            <label class="checkbox"><input type="checkbox" id="cache-enabled"> 端末内キャッシュを有効にする（24時間）</label>
+            <div class="row">
+                <button id="clear-cache">キャッシュを削除</button>
+            </div>
+        </section>
+
+        <section>
+            <h2>API認証情報 <span id="key-status" class="status"></span></h2>
+            <input type="password" id="api-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
+            <div class="row">
+                <button id="save-key" class="primary">キーを保存</button>
+                <button id="delete-key">削除</button>
+            </div>
+            <p class="muted">キーは端末の秘密情報保管庫に保存され、Webページ、拡張ストレージ、要約結果には出力されません。</p>
+            <p class="muted"><a id="ai-studio-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studioを開く</a></p>
+        </section>
+
+        <section class="debug-only">
+            <h2>ログ</h2>
+            <div class="row">
+                <button id="refresh-logs">更新</button>
+                <button id="copy-logs">コピー</button>
+                <button id="clear-logs">削除</button>
+            </div>
+            <pre id="log-details" class="debug-details log-details">読み込み中...</pre>
+            <p id="log-path" class="muted">ログパス: 取得中...</p>
+        </section>
+
+        <section class="debug-only">
+            <h2>診断</h2>
+            <pre id="debug-details" class="debug-details">読み込み中...</pre>
+        </section>
+    </main>
+</body>
+</html>

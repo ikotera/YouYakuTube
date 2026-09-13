@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.7` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.8` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGeminiプロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -80,6 +80,64 @@ npm run install:companion:macos
 4. 設定画面からGemini APIキーを保存します。
 
 開発版の固定Chrome拡張IDは`pcmdploibdkffomopenpcajnincmajkl`です。Native Messagingの登録定義は`native/packaging/chrome`にもあります。Chrome Web Store提出時は`YOUYAKUTUBE_CHROME_STORE=1 npm run build:chrome`として開発キーを除外します。一般配布用の署名済みmacOS／Windowsインストーラーは未実装です。
+
+### 複数PCへのローカル配布
+
+コミット対象のChrome完成物を再生成します。
+
+```bash
+npm run release:chrome
+```
+
+別のPCでは、Chromeの拡張機能画面から`release/chrome-extension`を「パッケージ化されていない拡張機能」として読み込みます。固定拡張IDは全PCで共通です。要約APIを使うには、各PCへOS・CPUに対応したLocal Companionも登録してください。詳しい手順と現在の制約は`release/README.md`を参照してください。
+
+### Windows Chromeへの導入
+
+現時点では署名済みWindowsインストーラーを配布していないため、Windows PC上でLocal Companionを一度ビルドして登録します。Windows 10以降、Git、Chrome、Rust 1.88以降が必要です。RustはMicrosoft Visual C++（MSVC）ツールチェーンを選び、インストーラーに求められた場合はVisual Studio C++ Build Toolsも導入してください。Rustの公式手順は[Install Rust](https://www.rust-lang.org/tools/install)を参照してください。
+
+1. このリポジトリをWindows PCへcloneまたはpullし、PowerShellでリポジトリのルートへ移動します。
+2. Local Companionをリリースビルドします。
+
+```powershell
+cargo build --release --manifest-path native/Cargo.toml --package youyaku-companion
+```
+
+3. 次のPowerShellを同じ場所で実行します。実行ファイルとNative Messagingホスト定義をユーザーの`LocalAppData`へコピーし、現在のユーザーだけにChrome連携を登録します。管理者権限は不要です。
+
+```powershell
+$AppDir = Join-Path $env:LOCALAPPDATA "YouYakuTube"
+$BuiltExe = Resolve-Path "native\target\release\youyaku-companion.exe"
+$InstalledExe = Join-Path $AppDir "youyaku-companion.exe"
+$ManifestPath = Join-Path $AppDir "com.youyakutube.companion.json"
+
+New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+Copy-Item $BuiltExe $InstalledExe -Force
+
+$Manifest = @{
+    name = "com.youyakutube.companion"
+    description = "YouYakuTube Local Companion"
+    path = $InstalledExe
+    type = "stdio"
+    allowed_origins = @(
+        "chrome-extension://pcmdploibdkffomopenpcajnincmajkl/"
+    )
+} | ConvertTo-Json -Depth 3
+
+[System.IO.File]::WriteAllText(
+    $ManifestPath,
+    $Manifest,
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.companion" `
+    /ve /t REG_SZ /d $ManifestPath /f
+```
+
+4. Chromeで`chrome://extensions`を開き、デベロッパーモードをオンにします。
+5. 「パッケージ化されていない拡張機能を読み込む」から`release/chrome-extension`を選択します。拡張IDが`pcmdploibdkffomopenpcajnincmajkl`であることを確認します。
+6. Chromeを再起動し、YouYakuTubeの設定画面でGemini APIキーを保存します。
+
+更新時はリポジトリをpullし、手順2〜3でCompanionを更新してから、`chrome://extensions`で機能拡張を再読み込みします。ChromeがWindows上のNative Messagingホストを見つける仕組みとレジストリ位置は[Chrome Native Messaging公式仕様](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)に準拠しています。Windows実機での導入・Credential Manager保存・要約通信は未検証であり、現段階では開発者向け手順です。
 
 ## 設定
 

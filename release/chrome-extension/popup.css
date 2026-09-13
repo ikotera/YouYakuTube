@@ -1,0 +1,215 @@
+:root {
+    color-scheme: light dark;
+}
+
+/* ヘッダーを固定し、設定項目だけを内部スクロールさせる。 */
+html,
+body {
+    width: 360px;
+    height: 600px;
+    max-height: 600px;
+    margin: 0;
+    overflow: hidden;
+}
+
+body {
+    box-sizing: border-box;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.popup-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    box-sizing: border-box;
+    min-height: 76px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    background: Canvas;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.title-block {
+    min-width: 0;
+}
+
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.brand-logo {
+    width: 34px;
+    height: 24px;
+    object-fit: cover;
+    border-radius: 5px;
+}
+
+.header-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+main {
+    box-sizing: border-box;
+    height: calc(600px - 76px);
+    padding: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+h1 {
+    font-size: 17px;
+    line-height: 1.2;
+    margin: 0 0 3px;
+}
+
+.version-note {
+    margin: 0;
+    font-size: 11px;
+    opacity: 0.68;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+h2 {
+    font-size: 14px;
+    margin: 0 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+section {
+    margin-bottom: 18px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+body:not(.debug-mode) .debug-only {
+    display: none !important;
+}
+
+/* 入力欄はSafariのライト／ダーク両テーマで同じ余白と境界を保つ。 */
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select,
+textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 9px;
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    border-radius: 8px;
+    font: inherit;
+    background: rgba(128, 128, 128, 0.06);
+    color: inherit;
+    resize: vertical;
+}
+
+select {
+    appearance: auto;
+    margin: 4px 0 10px;
+}
+
+.number-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.number-row input[type="number"] {
+    width: 96px;
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: center;
+}
+
+button {
+    padding: 7px 12px;
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    border-radius: 7px;
+    background: rgba(128, 128, 128, 0.1);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+button.primary {
+    background: #0a84ff;
+    border-color: #0a84ff;
+    color: #fff;
+}
+
+button:hover {
+    filter: brightness(1.05);
+}
+
+.muted {
+    margin: 6px 0 0;
+    font-size: 11px;
+    opacity: 0.7;
+}
+
+.debug-details {
+    /* 長いログがポップアップ全体を押し広げないよう、領域内でスクロールする。 */
+    box-sizing: border-box;
+    max-height: 190px;
+    margin: 6px 0 0;
+    padding: 8px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 7px;
+    background: rgba(128, 128, 128, 0.08);
+    font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.log-details {
+    max-height: 260px;
+}
+
+.checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin-top: 8px;
+}
+
+.checkbox input {
+    margin-top: 3px;
+}
+
+.status {
+    min-height: 1em;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.status.ok {
+    color: #34c759;
+}
+
+.status.warn {
+    color: #ff9f0a;
+}
+
+a {
+    color: #0a84ff;
+}

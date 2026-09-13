@@ -1,0 +1,10 @@
+{
+    "extension_name": {
+        "message": "YouYakuTube",
+        "description": "The display name for the extension."
+    },
+    "extension_description": {
+        "message": "Summarizes YouTube videos from their transcript with Gemini.",
+        "description": "Description of what the extension does."
+    }
+}

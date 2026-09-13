@@ -1,9 +1,10 @@
 {
   "name": "youyakutube",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "private": true,
   "scripts": {
     "build:chrome": "node tools/build-chrome.js",
+    "release:chrome": "node tools/build-release.js",
     "build:companion": "cargo build --manifest-path native/Cargo.toml --package youyaku-companion",
     "install:companion:macos": "node tools/install-companion-macos.js",
     "test:chrome-companion": "npm run build:chrome && npm run build:companion && node tools/test-chrome-companion-browser.js",

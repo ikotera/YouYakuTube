@@ -18,6 +18,10 @@ assert.equal(packageVersion, version);
 assert.equal(cargoVersion, version);
 assert.ok(read("Shared (Extension)/Resources/popup.html").includes(`>v${version}</p>`));
 assert.ok(read("README.md").includes(`現行版 \`v${version}\``));
+const releaseManifest = JSON.parse(read("release/chrome-extension/manifest.json"));
+assert.equal(releaseManifest.version, version);
+assert.ok(releaseManifest.key, "ローカル配布版は固定Chrome拡張IDを維持する");
+assert.ok(read("release/README.md").includes("release/chrome-extension"));
 for (const size of [16, 32, 48, 64, 96, 128, 256, 512]) {
     assert.ok(fs.existsSync(path.join(__dirname, "..", `Shared (Extension)/Resources/images/icon-${size}.png`)));
 }
