@@ -687,7 +687,10 @@ function cancelTranscriptAttempt(reason = "cancelled") {
 }
 
 function renderedWatchVideoId() {
-    const flexy = document.querySelector("ytd-watch-flexy[video-id]");
+    // SPA遷移中は非表示の旧watch要素が残る場合がある。画面に対応する要素を
+    // 優先し、旧動画IDを現在の描画状態と誤認しない。
+    const flexy = document.querySelector("ytd-watch-flexy:not([hidden])[video-id]") ||
+        document.querySelector("ytd-watch-flexy[video-id]");
     return flexy ? flexy.getAttribute("video-id") || "" : "";
 }
 
@@ -1670,7 +1673,7 @@ function renderErrorHtml(kind, response) {
             const resetText = resetDate && !Number.isNaN(resetDate.getTime())
                 ? resetDate.toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" })
                 : "太平洋時間の午前0時以降";
-            const modelName = response && response.model ? response.model : "gemini-3.1-flash-lite";
+            const modelName = response && response.model ? response.model : "gemini-3.5-flash-lite";
             return `<p class="youyaku-error">${escapeHtml(modelName)} の本日の無料枠を使い切りました。</p>
                     <p class="youyaku-muted">${escapeHtml(resetText)}に「再生成」で再試行してください。</p>`;
         }
@@ -1992,17 +1995,44 @@ function start() {
     injectStyles();
     playbackControls.start();
 
-    const injectWatchButtonWithRetries = () => {
-        const injectAndStart = () => {
-            injectWatchSummaryButton();
-            scheduleAutomaticSummary();
-        };
-        injectAndStart();
-        setTimeout(injectAndStart, 400);
-        setTimeout(injectAndStart, 1200);
+    let navigationGeneration = 0;
+    let scheduledGeneration = -1;
+    const navigationTimers = new Set();
+
+    const clearNavigationTimers = () => {
+        for (const timer of navigationTimers) window.clearTimeout(timer);
+        navigationTimers.clear();
+        scheduledGeneration = -1;
+    };
+
+    const convergeNavigation = (generation) => {
+        if (generation !== navigationGeneration) return;
+        // ボタン注入だけ成功してプレーヤー探索が一度も再実行されないと、操作列が
+        // 永久に「動画を準備中」になる。必ず同じ試行で両方を収束させる。
+        playbackControls.refresh();
+        injectWatchSummaryButton();
+        void maybeStartAutomaticSummary(currentWatchVideoId());
+    };
+
+    const scheduleNavigationConvergence = () => {
+        const generation = navigationGeneration;
+        // page-data-updatedは同じ遷移中に複数回発生する。イベント時には即再確認するが、
+        // 遅延試行列は世代ごとに一組だけ作り、タイマー増殖を防ぐ。
+        convergeNavigation(generation);
+        if (scheduledGeneration === generation) return;
+        scheduledGeneration = generation;
+        for (const waitMs of [100, 300, 700, 1200, 2000, 3500, 5500, 8000]) {
+            const timer = window.setTimeout(() => {
+                navigationTimers.delete(timer);
+                convergeNavigation(generation);
+            }, waitMs);
+            navigationTimers.add(timer);
+        }
     };
 
     const handleNavigationStart = () => {
+        navigationGeneration++;
+        clearNavigationTimers();
         playbackControls.reset();
         cancelTranscriptAttempt("youtube-navigation");
         clearInitialPauseTimers();
@@ -2010,19 +2040,21 @@ function start() {
         userAllowedPlaybackVideoId = "";
         userPlayIntentUntil = 0;
         automaticSummaryVideoId = "";
+        const panel = document.getElementById(PANEL_ID);
+        if (panel) panel.style.display = "none";
+        panelAnchorButton = null;
         const button = document.getElementById(WATCH_BUTTON_ID);
         if (button) (button.closest("#youyaku-watch-toolbar") || button).remove();
         window.setTimeout(scheduleInitialPause, 0);
     };
 
     const handleNavigationReady = () => {
-        playbackControls.refresh();
-        injectWatchButtonWithRetries();
+        scheduleNavigationConvergence();
         scheduleInitialPause();
         scheduleMobilePageProbe();
     };
 
-    injectWatchButtonWithRetries();
+    scheduleNavigationConvergence();
     scheduleInitialPause();
     scheduleMobilePageProbe();
     // yt-navigate-finish 時点では URL と ytd-watch-flexy の video-id がずれることがある。
@@ -2033,6 +2065,12 @@ function start() {
     window.addEventListener("popstate", () => {
         handleNavigationStart();
         handleNavigationReady();
+    });
+    window.addEventListener("pagehide", clearNavigationTimers);
+    window.addEventListener("pageshow", () => {
+        navigationGeneration++;
+        clearNavigationTimers();
+        scheduleNavigationConvergence();
     });
 }
 

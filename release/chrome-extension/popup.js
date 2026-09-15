@@ -18,7 +18,7 @@ const FALLBACK_DEFAULT_PROMPT = [
 ].join("\n");
 const DEFAULTS = {
     aiProvider: "gemini",
-    aiModel: "gemini-3.1-flash-lite",
+    aiModel: "gemini-3.5-flash-lite",
     customPrompt: "",
     compressionRatio: 5,
     cacheEnabled: true,
@@ -35,6 +35,7 @@ const DEFAULTS = {
 const $ = (id) => document.getElementById(id);
 let debugDataLoaded = false;
 let providerDescriptors = [];
+let modelRequestSerial = 0;
 let promptDefaults = {
     defaultPrompt: FALLBACK_DEFAULT_PROMPT,
     defaultCompressionRatio: 5,
@@ -49,7 +50,7 @@ function setStatus(el, text, kind) {
     el.className = "status" + (kind ? " " + kind : "");
 }
 
-async function sendNative(message) {
+async function sendNative(message, timeoutMs = 5000) {
     try {
         const extensionUrl = typeof browser.runtime.getURL === "function"
             ? browser.runtime.getURL("")
@@ -63,7 +64,7 @@ async function sendNative(message) {
             request,
             new Promise((resolve) => window.setTimeout(
                 () => resolve({ ok: false, error: "Local Companionの応答がありません" }),
-                5000,
+                timeoutMs,
             )),
         ]);
     } catch (err) {
@@ -97,7 +98,59 @@ function updateProviderFields() {
     const provider = providerDescriptors.find((item) => item.id === $("provider").value);
     if (!provider) return;
     $("api-key").placeholder = provider.credentialLabel || "APIキー";
-    if (!$("model").value.trim()) $("model").value = provider.defaultModel || "";
+    if (!$("model").value.trim()) showUnverifiedModel(provider.defaultModel || DEFAULTS.aiModel);
+}
+
+// API照会に失敗しても保存済み設定は表示する。未確認の候補を「利用可能」
+// と呼ばず、一覧取得後に正式な選択肢へ入れ替える。
+function showUnverifiedModel(model) {
+    const select = $("model");
+    const option = document.createElement("option");
+    option.value = model;
+    option.textContent = `${model}（未照会）`;
+    select.replaceChildren(option);
+    select.value = model;
+}
+
+async function loadModels() {
+    const serial = ++modelRequestSerial;
+    const provider = $("provider").value || DEFAULTS.aiProvider;
+    const previous = $("model").value || DEFAULTS.aiModel;
+    $("refresh-models").disabled = true;
+    setStatus($("model-status"), "保存済みAPIキーでモデル一覧を取得中…", "");
+    const response = await sendNative({ type: "listModels", provider }, 20000);
+    if (serial !== modelRequestSerial) return;
+    $("refresh-models").disabled = false;
+    if (!response || !response.ok || !Array.isArray(response.models)) {
+        const missingKey = response && response.errorKind === "no-api-key";
+        setStatus($("model-status"), missingKey
+            ? "APIキーを保存するとモデル一覧を取得できます。"
+            : `モデル一覧を確認できません。現在の設定は未照会です。${response && response.error ? response.error : ""}`, "warn");
+        return;
+    }
+    const models = response.models.filter((model) => model &&
+        typeof model.id === "string" && /^gemini-[A-Za-z0-9._-]+$/.test(model.id));
+    if (!models.length) {
+        setStatus($("model-status"), "要約用モデルが一覧にありません。APIキーの権限を確認してください。", "warn");
+        return;
+    }
+    const select = $("model");
+    select.replaceChildren(...models.map((model) => {
+        const option = document.createElement("option");
+        option.value = model.id;
+        option.textContent = model.displayName && model.displayName !== model.id
+            ? `${model.displayName}（${model.id}）` : model.id;
+        return option;
+    }));
+    const providerDefault = providerDescriptors.find((item) => item.id === provider)?.defaultModel;
+    const ids = models.map((model) => model.id);
+    select.value = ids.includes(previous) ? previous
+        : ids.includes(providerDefault) ? providerDefault
+        : ids.includes(DEFAULTS.aiModel) ? DEFAULTS.aiModel : ids[0];
+    setStatus($("model-status"), ids.includes(previous)
+        ? `${models.length}件の要約用モデルを確認しました。`
+        : `保存済みモデルは一覧にありません。${select.value}を選択しました。設定を保存してください。`,
+    ids.includes(previous) ? "ok" : "warn");
 }
 
 function applyDebugMode(enabled) {
@@ -121,14 +174,15 @@ async function loadSettings() {
     const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel"]);
     const cfg = { ...DEFAULTS, ...stored };
     if (!stored.aiModel && stored.geminiModel) cfg.aiModel = stored.geminiModel;
-    if (cfg.aiModel === "gemini-3.5-flash") cfg.aiModel = DEFAULTS.aiModel;
-    if (!stored.aiModel || stored.geminiModel) {
+    const migrateOldDefault = cfg.aiModel === "gemini-3.1-flash-lite";
+    if (migrateOldDefault) cfg.aiModel = DEFAULTS.aiModel;
+    if (!stored.aiModel || stored.geminiModel || migrateOldDefault) {
         // backgroundが停止中でもpopup単独でv1設定を一度だけ移行できるようにする。
         await browser.storage.local.set({ aiProvider: cfg.aiProvider, aiModel: cfg.aiModel });
         if (stored.geminiModel) await browser.storage.local.remove("geminiModel");
     }
     $("provider").value = cfg.aiProvider;
-    $("model").value = cfg.aiModel;
+    showUnverifiedModel(cfg.aiModel);
     $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
         ? cfg.customPrompt
         : promptDefaults.defaultPrompt;
@@ -285,14 +339,17 @@ async function init() {
     await loadSettings();
     updateProviderFields();
     void refreshKeyStatus();
+    void loadModels();
 
     $("debug-mode").addEventListener("change", (event) => applyDebugMode(event.target.checked));
     $("provider").addEventListener("change", async () => {
         const provider = providerDescriptors.find((item) => item.id === $("provider").value);
-        if (provider) $("model").value = provider.defaultModel || $("model").value;
+        if (provider) showUnverifiedModel(provider.defaultModel || DEFAULTS.aiModel);
         updateProviderFields();
         void refreshKeyStatus();
+        void loadModels();
     });
+    $("refresh-models").addEventListener("click", loadModels);
     $("save-settings").addEventListener("click", saveSettings);
 
     $("reset-prompt").addEventListener("click", () => { $("prompt").value = promptDefaults.defaultPrompt; });
@@ -334,6 +391,7 @@ async function init() {
         if (res && res.ok) {
             $("api-key").value = "";
             setStatus($("key-status"), "保存しました", "ok");
+            void loadModels();
         } else {
             const status = res && typeof res.keychainStatus === "number"
                 ? `（Keychain ${res.keychainStatus}）`
@@ -345,6 +403,9 @@ async function init() {
         const provider = $("provider").value || DEFAULTS.aiProvider;
         await sendNative({ type: "deleteCredential", provider });
         await refreshKeyStatus();
+        modelRequestSerial++;
+        showUnverifiedModel($("model").value || DEFAULTS.aiModel);
+        setStatus($("model-status"), "APIキーを保存するとモデル一覧を取得できます。", "warn");
     });
 }
 

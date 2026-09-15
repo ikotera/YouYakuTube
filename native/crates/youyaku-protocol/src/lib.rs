@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use youyaku_core::ProviderDescriptor;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const DEFAULT_PROVIDER: &str = "gemini";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -20,6 +20,13 @@ pub enum HostRequest {
     },
     #[serde(rename = "listProviders")]
     ListProviders {
+        #[serde(default, rename = "requestId")]
+        request_id: Option<String>,
+    },
+    #[serde(rename = "listModels")]
+    ListModels {
+        #[serde(default)]
+        provider: Option<String>,
         #[serde(default, rename = "requestId")]
         request_id: Option<String>,
     },
@@ -82,6 +89,7 @@ impl HostRequest {
         match self {
             Self::Ping { request_id }
             | Self::ListProviders { request_id }
+            | Self::ListModels { request_id, .. }
             | Self::GetStatus { request_id, .. }
             | Self::SetCredential { request_id, .. }
             | Self::DeleteCredential { request_id, .. }
@@ -124,5 +132,16 @@ mod tests {
             request,
             HostRequest::Summarize { provider: Some(provider), .. } if provider == "gemini"
         ));
+    }
+
+    #[test]
+    fn accepts_provider_aware_model_list_message() {
+        let request: HostRequest = serde_json::from_str(
+            r#"{"type":"listModels","provider":"gemini","requestId":"models-1"}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(request, HostRequest::ListModels { provider: Some(provider), request_id: Some(id) } if provider == "gemini" && id == "models-1")
+        );
     }
 }

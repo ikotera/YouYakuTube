@@ -13,6 +13,7 @@ import os.log
 
 private let nativeBuild = "native-20260912-custom-speed-fallback"
 private let defaultAIProvider = "gemini"
+private let defaultGeminiModel = "gemini-3.5-flash-lite"
 
 /// v2ではメッセージにプロバイダーIDを含める。現行のSwift実装はGeminiだけを
 /// 登録し、未指定のv1要求はGeminiとして扱う。別APIは同じ境界へ追加できる。
@@ -123,8 +124,8 @@ enum GeminiDailyQuotaStore {
 // MARK: - Gemini リクエストゲート
 
 /// 拡張プロセス全体で Gemini への HTTP 呼び出しを直列化する。
-/// Gemini 3.1 Flash Lite 無料枠（15 RPM）に20%の余裕を持たせ、
-/// 初回送信と再試行のすべてを最大12 RPMに抑える。
+/// 選択モデルの上限が変わっても過剰送信しにくいよう、初回送信と再試行を
+/// 保守的な5秒間隔（最大12 RPM）へ直列化する。429のRetry-Afterを優先する。
 final class GeminiRequestGate {
     static let shared = GeminiRequestGate()
     static let minimumIntervalSeconds: TimeInterval = 5
@@ -229,6 +230,69 @@ final class GeminiRequestGate {
 }
 
 // MARK: - Gemini クライアント
+
+/// Googleのmodels.listを保存済みキーで呼び、要約用のテキスト生成モデルだけを返す。
+/// ポップアップへはモデルの名前だけを返し、APIキーを露出させない。
+enum GeminiModelCatalog {
+    static func list(apiKey: String, completion: @escaping ([String: Any]) -> Void) {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
+        let session = URLSession(configuration: config)
+        fetch(session: session, apiKey: apiKey, pageToken: nil, collected: [], remainingPages: 10,
+              completion: completion)
+    }
+
+    private static func fetch(session: URLSession, apiKey: String, pageToken: String?,
+                              collected: [[String: String]], remainingPages: Int,
+                              completion: @escaping ([String: Any]) -> Void) {
+        guard remainingPages > 0 else {
+            completion(["ok": false, "errorKind": "invalid-response", "error": "モデル一覧のページ数が上限を超えました"])
+            return
+        }
+        var components = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models")!
+        components.queryItems = [URLQueryItem(name: "pageSize", value: "1000")]
+        if let pageToken {
+            components.queryItems?.append(URLQueryItem(name: "pageToken", value: pageToken))
+        }
+        var request = URLRequest(url: components.url!)
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        session.dataTask(with: request) { data, response, error in
+            if let error {
+                completion(["ok": false, "errorKind": "network", "error": error.localizedDescription])
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200, let data,
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let entries = root["models"] as? [[String: Any]] else {
+                let kind = (status == 401 || status == 403) ? "authentication" : (status == 429 ? "rate-limit" : "api-error")
+                completion(["ok": false, "errorKind": kind, "error": "モデル一覧の取得に失敗しました（HTTP \(status)）"])
+                return
+            }
+            let selected = entries.compactMap { entry -> [String: String]? in
+                guard let name = entry["name"] as? String, name.hasPrefix("models/") else { return nil }
+                let id = String(name.dropFirst("models/".count))
+                let methods = entry["supportedGenerationMethods"] as? [String] ?? []
+                guard id.hasPrefix("gemini-"), methods.contains("generateContent"),
+                      id.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil,
+                      !["-image", "-tts", "-audio", "-embedding"].contains(where: id.contains) else { return nil }
+                let displayName = (entry["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+            }
+            let all = collected + selected
+            if let next = root["nextPageToken"] as? String, !next.isEmpty {
+                fetch(session: session, apiKey: apiKey, pageToken: next, collected: all,
+                      remainingPages: remainingPages - 1, completion: completion)
+            } else {
+                var unique: [String: [String: String]] = [:]
+                for model in all { unique[model["id"]!] = model }
+                completion(["ok": true, "provider": defaultAIProvider,
+                            "models": unique.values.sorted { $0["id"]! < $1["id"]! }])
+            }
+        }.resume()
+    }
+}
 
 struct GeminiClient {
     let apiKey: String
@@ -651,14 +715,27 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         case "listProviders":
             respond(context, with: [
                 "ok": true,
-                "protocolVersion": 1,
+                "protocolVersion": 2,
                 "providers": [[
                     "id": defaultAIProvider,
                     "displayName": "Google Gemini",
-                    "defaultModel": "gemini-3.1-flash-lite",
+                    "defaultModel": defaultGeminiModel,
                     "credentialLabel": "Gemini APIキー",
                 ]],
             ])
+
+        case "listModels":
+            guard requestedProvider(message) == defaultAIProvider else {
+                respond(context, with: ["ok": false, "errorKind": "unsupported-provider", "error": "未対応のAIプロバイダーです"])
+                return
+            }
+            guard let key = KeychainStore.loadApiKey() else {
+                respond(context, with: ["ok": false, "errorKind": "no-api-key", "error": "APIキーを保存するとモデル一覧を取得できます"])
+                return
+            }
+            GeminiModelCatalog.list(apiKey: key) { [weak self] result in
+                self?.respond(context, with: result)
+            }
 
         case "setApiKey", "setCredential":
             guard requestedProvider(message) == defaultAIProvider else {

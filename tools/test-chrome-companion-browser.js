@@ -71,6 +71,15 @@ try {
         "open", `chrome-extension://${extensionId}/popup.html`,
     ], { timeout: 60000 });
 
+    const popup = evaluate(`({
+        modelTag: document.querySelector('#model')?.tagName,
+        optionCount: document.querySelector('#model')?.options?.length,
+        hasRefreshButton: Boolean(document.querySelector('#refresh-models'))
+    })`);
+    assert.equal(popup.modelTag, "SELECT");
+    assert.ok(popup.optionCount >= 1);
+    assert.equal(popup.hasRefreshButton, true);
+
     const ping = evaluate(`new Promise((resolve) => {
         chrome.runtime.sendNativeMessage(
             "com.youyakutube.companion",
@@ -80,7 +89,7 @@ try {
     })`);
     assert.equal(ping.ok, true, JSON.stringify(ping));
     assert.equal(ping.requestId, "browser-ping");
-    assert.equal(ping.protocolVersion, 1);
+    assert.equal(ping.protocolVersion, 2);
 
     const providers = evaluate(`new Promise((resolve) => {
         chrome.runtime.sendNativeMessage(
@@ -92,7 +101,20 @@ try {
     assert.equal(providers.ok, true, JSON.stringify(providers));
     assert.ok(providers.providers.some((provider) => provider.id === "gemini"));
 
-    console.log("Chrome extension + Rust Companion: ping and provider discovery passed");
+    // OSの秘密情報保管庫はChromeプロファイルから独立している。既存APIキーで
+    // 実通信しないよう、未知のプロバイダーを渡して新メッセージの解釈だけを確認する。
+    const models = evaluate(`new Promise((resolve) => {
+        chrome.runtime.sendNativeMessage(
+            "com.youyakutube.companion",
+            { type: "listModels", provider: "fixture-missing", requestId: "browser-models" },
+            (response) => resolve(response || { ok: false, error: chrome.runtime.lastError?.message })
+        );
+    })`);
+    assert.equal(models.ok, false, JSON.stringify(models));
+    assert.equal(models.errorKind, "unsupported-provider");
+    assert.equal(models.requestId, "browser-models");
+
+    console.log("Chrome extension + Rust Companion: provider and model discovery boundary passed");
 } finally {
     // closeが失敗しても一時プロファイルの掃除は続ける。
     spawnSync("agent-browser", ["--session", session, "close"], {

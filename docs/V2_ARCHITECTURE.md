@@ -62,6 +62,7 @@ flowchart LR
 |---|---|
 | `ping` | Companionの起動とプロトコル版を確認 |
 | `listProviders` | 利用可能なプロバイダー、既定モデル、認証情報ラベルを取得 |
+| `listModels` | 保存済み認証情報で現在参照できる要約用モデルを取得 |
 | `getStatus` | 選択プロバイダーの認証情報の有無を取得 |
 | `setCredential` | 認証情報をOS保管庫へ保存 |
 | `deleteCredential` | 認証情報をOS保管庫から削除 |

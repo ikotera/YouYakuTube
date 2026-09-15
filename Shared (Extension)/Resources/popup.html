@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.8</p>
+            <p id="version-note" class="version-note">v2.0.10</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -79,8 +79,12 @@
                 <option value="gemini">Google Gemini</option>
             </select>
             <label for="model">モデル名</label>
-            <input type="text" id="model" placeholder="gemini-3.1-flash-lite">
-            <p class="muted">プロバイダー固有の通信はLocal Companion内に分離されます。現在はGeminiに対応します。</p>
+            <select id="model">
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（未照会）</option>
+            </select>
+            <div class="row"><button id="refresh-models" type="button">モデル一覧を更新</button></div>
+            <p id="model-status" class="muted" role="status">保存済みAPIキーで利用候補を確認します。</p>
+            <p class="muted">一覧はAPIが「テキスト生成に対応」と返した候補です。無料枠・残りの利用枠・JSON出力の成功までは保証しません。</p>
         </section>
 
         <section>

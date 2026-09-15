@@ -8,11 +8,11 @@ use std::time::Duration;
 use reqwest::{StatusCode, blocking::Client};
 use serde::{Deserialize, Serialize};
 use youyaku_core::{
-    AiProvider, ProviderDescriptor, ProviderError, SummaryRequest, SummaryResponse,
+    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, SummaryRequest, SummaryResponse,
 };
 
 const DEFAULT_ENDPOINT: &str = "https://generativelanguage.googleapis.com";
-const DEFAULT_MODEL: &str = "gemini-3.1-flash-lite";
+const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
 
 pub struct GeminiProvider {
     client: Client,
@@ -85,6 +85,61 @@ impl AiProvider for GeminiProvider {
             default_model: DEFAULT_MODEL.into(),
             credential_label: "Gemini APIキー".into(),
         }
+    }
+
+    fn list_models(&self, credential: &str) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        if credential.trim().is_empty() {
+            return Err(ProviderError::Authentication("APIキーが空です".into()));
+        }
+        let mut models = Vec::new();
+        let mut page_token: Option<String> = None;
+        // models.listはページ分割される。最初の50件だけで選択肢を欠落させない。
+        for _ in 0..10 {
+            let mut url = reqwest::Url::parse(&format!("{}/v1beta/models", self.endpoint))
+                .map_err(|error| ProviderError::InvalidRequest(error.to_string()))?;
+            {
+                // URL APIにエンコードさせ、サーバー由来のページトークンを文字列連結しない。
+                let mut query = url.query_pairs_mut();
+                query.append_pair("pageSize", "1000");
+                if let Some(token) = page_token.as_deref() {
+                    query.append_pair("pageToken", token);
+                }
+            }
+            let response = self
+                .client
+                .get(url)
+                .timeout(Duration::from_secs(12))
+                .header("x-goog-api-key", credential)
+                .send()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            let status = response.status();
+            let body = response
+                .text()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            if !status.is_success() {
+                let message = parse_error_message(&body)
+                    .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+                return Err(match status {
+                    StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                        ProviderError::Authentication(message)
+                    }
+                    StatusCode::TOO_MANY_REQUESTS => ProviderError::RateLimit(message),
+                    _ => ProviderError::Remote(message),
+                });
+            }
+            let page: GeminiModelList = serde_json::from_str(&body)
+                .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
+            models.extend(page.models.into_iter().filter_map(GeminiModel::for_summary));
+            page_token = page.next_page_token.filter(|token| !token.is_empty());
+            if page_token.is_none() {
+                models.sort_by(|a, b| a.id.cmp(&b.id));
+                models.dedup_by(|a, b| a.id == b.id);
+                return Ok(models);
+            }
+        }
+        Err(ProviderError::InvalidResponse(
+            "モデル一覧のページ数が上限を超えました".into(),
+        ))
     }
 
     fn summarize(
@@ -204,6 +259,52 @@ struct GeminiErrorBody {
     message: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiModelList {
+    #[serde(default)]
+    models: Vec<GeminiModel>,
+    next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiModel {
+    name: String,
+    display_name: Option<String>,
+    #[serde(default)]
+    supported_generation_methods: Vec<String>,
+}
+
+impl GeminiModel {
+    fn for_summary(self) -> Option<ModelDescriptor> {
+        // models.listには画像・音声・埋め込み系も含まれる。要約のJSONテキスト
+        // 生成に使う候補だけを表示し、APIへ渡すIDはmodels/を除いた値にする。
+        let id = self.name.strip_prefix("models/")?;
+        if !id.starts_with("gemini-")
+            || ["-image", "-tts", "-audio", "-embedding"]
+                .iter()
+                .any(|part| id.contains(part))
+            || !self
+                .supported_generation_methods
+                .iter()
+                .any(|method| method == "generateContent")
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        {
+            return None;
+        }
+        Some(ModelDescriptor {
+            id: id.into(),
+            display_name: self
+                .display_name
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| id.into()),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,5 +334,30 @@ mod tests {
             GeminiProvider::validate_request(&request),
             Err(ProviderError::InvalidRequest(_))
         ));
+    }
+
+    #[test]
+    fn list_filters_non_text_and_non_generation_models() {
+        let page: GeminiModelList = serde_json::from_str(r#"{
+          "models": [
+            {"name":"models/gemini-3.5-flash-lite","displayName":"Gemini 3.5 Flash-Lite","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-3.1-flash-image","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/other-model","supportedGenerationMethods":["generateContent"]}
+          ], "nextPageToken":"next"
+        }"#).unwrap();
+        assert_eq!(page.next_page_token.as_deref(), Some("next"));
+        let selected: Vec<_> = page
+            .models
+            .into_iter()
+            .filter_map(GeminiModel::for_summary)
+            .collect();
+        assert_eq!(
+            selected,
+            vec![ModelDescriptor {
+                id: "gemini-3.5-flash-lite".into(),
+                display_name: "Gemini 3.5 Flash-Lite".into(),
+            }]
+        );
     }
 }

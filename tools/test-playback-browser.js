@@ -229,6 +229,19 @@ async function main() {
  const replacement=document.createElement('video');v.replaceWith(replacement);await settle();check(replacement.playbackRate===2,'replacement video receives default');
  window.dispatchEvent(new Event('yt-navigate-start'));history.pushState({},'', '/');window.dispatchEvent(new Event('yt-navigate-finish'));await settle();
  check(!document.querySelector('#youyaku-watch-toolbar') && !document.documentElement.classList.contains('youyaku-split-view'),'leaving watch restores page');
+ // Homeから次の動画へ移った直後は、URLだけが先に切り替わり、watch DOMの
+ // video-idが旧動画のまま約1秒残ることがある。このとき一度だけの探索では
+ // ツールバーだけが復元され、速度・音量が永久に「動画を準備中」になっていた。
+ window.dispatchEvent(new Event('yt-navigate-start'));
+ history.pushState({},'', '/watch?v=zyxwvutsrqp');
+ p.currentVideoId='zyxwvutsrqp';
+ window.testSenderUrlOverride='/watch?v=zyxwvutsrqp';
+ window.dispatchEvent(new Event('yt-navigate-finish'));
+ await new Promise(r=>setTimeout(r,800));
+ w.setAttribute('video-id','zyxwvutsrqp');
+ await new Promise(r=>setTimeout(r,1800));
+ check(document.querySelectorAll('#youyaku-watch-toolbar').length===1,'late watch DOM still creates one toolbar');
+ check(!document.querySelector('.youyaku-speed-status').textContent.includes('準備中') && !document.querySelector('.youyaku-volume-status').textContent.includes('準備中'),'home-to-watch late DOM convergence restores playback controls');
  check(!testRequests.some(r=>r.type==='summarize' || r.type==='startSummaryJob'),'no summary request from playback controls');
  return {passed};
 })()`));

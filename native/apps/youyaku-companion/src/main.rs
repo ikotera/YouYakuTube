@@ -94,6 +94,24 @@ fn handle_request(
             "protocolVersion": PROTOCOL_VERSION,
             "providers": registry.descriptors(),
         }),
+        HostRequest::ListModels { provider, .. } => {
+            let provider_id = provider.unwrap_or_else(|| DEFAULT_PROVIDER.into());
+            let Some(provider) = registry.get(&provider_id) else {
+                return failure(
+                    "unsupported-provider",
+                    format!("未対応のAIプロバイダーです: {provider_id}"),
+                );
+            };
+            let credential = match secrets.get(&provider_id) {
+                Ok(Some(value)) => value,
+                Ok(None) => return failure("no-api-key", "APIキーが設定されていません".into()),
+                Err(error) => return failure("credential-store", error.to_string()),
+            };
+            match provider.list_models(&credential) {
+                Ok(models) => json!({ "ok": true, "provider": provider_id, "models": models }),
+                Err(error) => failure(error.kind(), error.to_string()),
+            }
+        }
         HostRequest::GetStatus { provider, .. } => {
             let provider = provider.unwrap_or_else(|| DEFAULT_PROVIDER.into());
             match secrets.get(&provider) {

@@ -27,7 +27,7 @@ const LOG_MIRROR_DELAY_MS = 1200;
 
 const DEFAULTS = {
     aiProvider: "gemini",
-    aiModel: "gemini-3.1-flash-lite",
+    aiModel: "gemini-3.5-flash-lite",
     promptVersion: "v3-strict-compression",
     language: "ja",
     cacheEnabled: true,
@@ -89,8 +89,10 @@ async function loadConfig() {
 
     // v1のGemini専用キーを、プロバイダー共通の設定名へ一度だけ移行する。
     if (!stored.aiModel && stored.geminiModel) cfg.aiModel = stored.geminiModel;
-    if (cfg.aiModel === "gemini-3.5-flash") cfg.aiModel = DEFAULTS.aiModel;
-    if (!stored.aiModel || stored.geminiModel) {
+    // 旧既定モデルが使えない環境では、新しい軽量モデルへ一度だけ移行する。
+    const migrateOldDefault = cfg.aiModel === "gemini-3.1-flash-lite";
+    if (migrateOldDefault) cfg.aiModel = DEFAULTS.aiModel;
+    if (!stored.aiModel || stored.geminiModel || migrateOldDefault) {
         await withBackgroundDeadline(
             browser.storage.local.set({ aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }),
             5000,

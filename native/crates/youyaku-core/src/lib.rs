@@ -18,6 +18,14 @@ pub struct ProviderDescriptor {
     pub credential_label: String,
 }
 
+/// 保存済み認証情報で照会した、要約に利用できるモデルの表示情報。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDescriptor {
+    pub id: String,
+    pub display_name: String,
+}
+
 /// プロバイダーへ渡す共通要約要求。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SummaryRequest {
@@ -66,6 +74,13 @@ impl ProviderError {
 /// Gemini、将来のOpenAI互換APIなどが実装する最小インターフェース。
 pub trait AiProvider: Send + Sync {
     fn descriptor(&self) -> ProviderDescriptor;
+
+    /// モデル一覧は認証情報を使ってネイティブ側で照会し、秘密をJSへ渡さない。
+    fn list_models(&self, _credential: &str) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        Err(ProviderError::InvalidRequest(
+            "モデル一覧の照会に未対応です".into(),
+        ))
+    }
 
     /// `credential`はOSの秘密情報保管庫から読み出した直後の値だけを受け取る。
     /// 実装はログやエラー本文へ認証情報を含めてはならない。
