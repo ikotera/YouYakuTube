@@ -194,6 +194,31 @@ async function main() {
  await new Promise(r=>setTimeout(r,3500));
  check(document.querySelector('#youyaku-panel').textContent.includes('正常に要約できました。') && !summaryButton.disabled,'summary completes despite stalled diagnostic storage');
  check(nativeSummaryCalls===1,'one native request per summary');
+ // 埋め込み表示は動画固定中も説明欄の後・コメントの前にあり、本文だけの
+ // スクロールや外側クリックによる消失を起こさない。
+ const panel=document.querySelector('#youyaku-panel'),metadata=document.querySelector('ytd-watch-metadata'),comments=document.querySelector('#comments');
+ check(panel.previousElementSibling===metadata && panel.nextElementSibling===comments,'summary sits between metadata and comments');
+ check(panel.getAttribute('role')==='region' && getComputedStyle(panel).position==='relative','summary is an inline region');
+ check(getComputedStyle(panel.querySelector('.youyaku-body')).overflowY==='visible','summary uses page scrolling');
+ comments.click();check(panel.style.display==='flex','outside clicks keep inline summary visible');
+ check(getComputedStyle(panel.querySelector('.youyaku-header')).position==='sticky','inline header retains actions while scrolling');
+ const parent=panel.parentElement;
+ panel.remove();await new Promise(r=>setTimeout(r,80));
+ check(panel.isConnected && panel.previousElementSibling===metadata,'removed summary is restored without losing result');
+ // 実YouTubeで観測した#below > .box形式へ切替え、箱の間へ再配置する。
+ const below=document.createElement('div');below.id='below';
+ const descriptionBox=document.createElement('div'),commentsBox=document.createElement('div');
+ descriptionBox.className=commentsBox.className='box';
+ parent.append(below);descriptionBox.append(metadata);commentsBox.append(comments);below.append(descriptionBox,commentsBox);
+ await new Promise(r=>setTimeout(r,80));
+ check(panel.parentElement===below && panel.previousElementSibling===descriptionBox && panel.nextElementSibling===commentsBox,'boxed YouTube layout places panel between description and comments boxes');
+ commentsBox.remove();await new Promise(r=>setTimeout(r,80));
+ check(panel.isConnected && panel.textContent.includes('正常に要約できました。'),'comments disabled does not remove summary');
+ below.append(commentsBox);
+ panel.querySelector('.youyaku-close').click();await new Promise(r=>setTimeout(r,80));
+ check(panel.style.display==='none','close stays closed after placement observer');
+ showPanel({ok:true,text:JSON.stringify({summary:'再表示',key_points:[],conclusion:'確認'})},{button:summaryButton,videoId:'abcdefghijk'});
+ check(panel.style.display==='flex' && document.querySelectorAll('#youyaku-panel').length===1,'summary can reopen without duplicates');
  const oldSend=browser.runtime.sendMessage,oldSendSummary=sendSummaryMessage;
  browser.runtime.sendMessage=request=>request.type==='summarize'?new Promise(()=>{}):oldSend(request);
  sendSummaryMessage=message=>oldSendSummary(message,30);
@@ -215,6 +240,7 @@ async function main() {
  // URLとwatch属性だけ先に更新され、内部playerが旧動画を約1.4秒返す実際のSPA競合を再現する。
  await browser.storage.local.set({wheelPlaybackControls:true});
  window.dispatchEvent(new Event('yt-navigate-start'));history.pushState({},'', '/watch?v=lmnopqrstuv');w.setAttribute('video-id','lmnopqrstuv');window.dispatchEvent(new Event('yt-navigate-finish'));
+ check(!document.querySelector('#youyaku-panel'),'SPA navigation removes previous video summary');
  // 実ページで観測された通り、sender.urlとgetVideoData()は旧動画のまま固定する。
  window.testSenderUrlOverride='/watch?v=abcdefghijk';
  await new Promise(r=>setTimeout(r,100));

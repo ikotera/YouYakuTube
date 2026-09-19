@@ -24,6 +24,20 @@ function run(args) {
 async function main() {
     try {
         for (const file of ["content.js", "background.js"]) fs.copyFileSync(path.join(resources, file), path.join(directory, file));
+        fs.cpSync(path.join(resources, "images"), path.join(directory, "images"), { recursive: true });
+        // 実ページの配置だけを検証する入口。配布物には含めず、APIも呼ばない。
+        if (process.env.TEST_PANEL_ONLY === "1") {
+            // 初回worker起動のstorage書込みとdocument_startが競合しても、
+            // 配置試験では自動字幕取得を開始しない。
+            fs.writeFileSync(path.join(directory, "content.js"), fs.readFileSync(path.join(resources, "content.js"), "utf8")
+                .replace("autoSummarizeOnWatchOpen: true", "autoSummarizeOnWatchOpen: false"));
+            fs.appendFileSync(path.join(directory, "content.js"), `
+document.addEventListener('youyaku-test-panel', () => showPanel({ok:true,text:JSON.stringify({
+ summary:'これは要約パネルの表示確認用サンプルです。実際の動画内容の要約ではありません。説明欄とコメント欄の間に配置し、動画を見ながら読むことができます。',
+ key_points:Array.from({length:20},(_,i)=>({timestamp:'0:'+String(i*2).padStart(2,'0'),point:'確認用ポイント '+(i+1)+'。長い要約でも本文はページと一緒にスクロールし、圧縮率やコピーの操作はヘッダーから利用できます。'})),
+ conclusion:'要約をYouTubeページに埋め込んで表示します。'
+})},{videoId:currentWatchVideoId(),button:document.getElementById(WATCH_BUTTON_ID),transcript:'表示確認用字幕'}));`);
+        }
         fs.writeFileSync(path.join(directory, "alias.js"), "globalThis.browser = chrome;");
         fs.writeFileSync(path.join(directory, "runner.js"), `
 globalThis.browser = {storage:chrome.storage,scripting:chrome.scripting,runtime:{id:chrome.runtime.id,onMessage:chrome.runtime.onMessage,
@@ -36,9 +50,45 @@ importScripts('background.js');`);
             background: { service_worker: "runner.js" },
             permissions: ["storage", "scripting"], host_permissions: ["https://www.youtube.com/*"],
             content_scripts: [{matches: ["https://www.youtube.com/*"], js: ["alias.js", "content.js"], run_at: "document_start"}],
+            web_accessible_resources: [{ resources: ["images/*"], matches: ["https://www.youtube.com/*"] }],
         }));
         await run(["--extension", directory, "open", "https://www.youtube.com/watch?v=Qh6jg3FymXY"]);
         await run(["set", "viewport", "1200", "1000"]);
+        if (process.env.TEST_PANEL_ONLY === "1") {
+            await run(["wait", "--fn", "!!document.querySelector('#youyaku-watch-button') && !!document.querySelector('ytd-watch-metadata')"]);
+            await run(["eval", "document.dispatchEvent(new Event('youyaku-test-panel'))"]);
+            await run(["wait", "--fn", "!!document.querySelector('#below > #youyaku-panel .youyaku-body')"]);
+            console.log(await run(["eval", `(()=>{
+                const p=document.querySelector('#youyaku-panel'),m=document.querySelector('ytd-watch-metadata'),c=document.querySelector('#comments');
+                if(!(m.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_FOLLOWING) || !(p.compareDocumentPosition(c)&Node.DOCUMENT_POSITION_FOLLOWING))throw new Error('panel order');
+                if(getComputedStyle(p).position!=='relative'||getComputedStyle(p.querySelector('.youyaku-body')).overflowY!=='visible')throw new Error('panel layout');
+                document.querySelector('#movie_player video')?.pause();
+                return 'live YouTube: metadata -> inline summary -> comments, one page scroll';
+            })()`]));
+            for (const pin of [false, true]) {
+                await run(["set", "viewport", "1000", "1100"]);
+                await run(["eval", `(()=>{const b=document.querySelector('.youyaku-split-toggle');if((b.getAttribute('aria-pressed')==='true')!==${pin})b.click()})()`]);
+                await run(["wait", "--fn", `document.documentElement.classList.contains('youyaku-split-view')===${pin}`]);
+                await run(["eval", "document.querySelector('#youyaku-panel').scrollIntoView({block:'start',behavior:'instant'})"]);
+                console.log(await run(["eval", `(()=>{
+                    const p=document.querySelector('#youyaku-panel'),h=p.querySelector('.youyaku-header'),scroller=${pin} ? document.querySelector('#columns') : document.scrollingElement;
+                    const before=h.getBoundingClientRect().top;scroller.scrollTop+=180;
+                    if(Math.abs(h.getBoundingClientRect().top-before)>2)throw new Error('header did not stick');
+                    if(document.documentElement.hasAttribute('dark') && getComputedStyle(p).backgroundColor!=='rgb(39, 39, 39)')throw new Error('dark theme');
+                    return 'sticky header and YouTube theme verified';
+                })()`]));
+                console.log(await run(["eval", `(()=>{const p=document.querySelector('#youyaku-panel'),r=p.getBoundingClientRect(),h=p.querySelector('.youyaku-header').getBoundingClientRect();if(r.width<=0||h.width>r.width+1||r.right>innerWidth+1)throw new Error('panel overflow');return 'pin=${pin}: width '+Math.round(r.width)+', header '+Math.round(h.top)})()`]));
+                if (process.env.TEST_SCREENSHOT) await run(["screenshot", process.env.TEST_SCREENSHOT.replace(/\.png$/, pin ? '-pinned.png' : '-normal.png')]);
+            }
+            await run(["eval", "document.querySelector('ytd-topbar-logo-renderer a, a#logo').click()"]);
+            await run(["wait", "--fn", "location.pathname==='/' && !document.querySelector('#youyaku-panel')"]);
+            await run(["back"]);
+            await run(["wait", "--fn", "location.pathname==='/watch' && !!document.querySelector('#youyaku-watch-button')"]);
+            await run(["eval", "document.dispatchEvent(new Event('youyaku-test-panel'))"]);
+            await run(["wait", "--fn", "document.querySelectorAll('#youyaku-panel').length===1 && !!document.querySelector('#below > #youyaku-panel')"]);
+            console.log('live YouTube: home removes old summary, back remounts one panel');
+            return;
+        }
         await run(["wait", "--fn", "document.querySelector('[data-playback-action=volume-down]:not(:disabled)')"]);
         // 実YouTubeの通常表示・シアター表示を往復。映像とクリップ用ホストの位置を検査する。
         for (const theater of [false, true, false]) {

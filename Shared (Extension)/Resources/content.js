@@ -48,6 +48,11 @@ let automaticSummaryVideoId = "";
 let lastMobilePageProbeKey = "";
 let panelAnchorButton = null;
 let panelViewportFrame = 0;
+// YouTube が説明欄を作り直しても、生成途中の内容とイベントを同じ要素で保持する。
+let summaryPanel = null;
+let panelMountObserver = null;
+let panelMountRoots = [];
+let panelMountFrame = 0;
 let postAdPauseTimer = 0;
 
 // ---- 動画情報と設定 -----------------------------------------------------------
@@ -181,6 +186,40 @@ function injectStyles() {
     max-width: calc(100vw - 16px);
     border-radius: 14px;
 }
+/* デスクトップでは説明欄と同じ幅の通常要素にする。本文には独立した
+   スクロールを作らず、動画固定時も下側ペインのスクロールだけで読める。 */
+#${PANEL_ID}.is-inline {
+    position: relative;
+    z-index: auto;
+    width: 100%;
+    height: auto;
+    max-height: none;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin: 16px 0;
+    overflow: visible;
+    background: var(--yt-spec-badge-chip-background, #f2f2f2);
+    color: var(--yt-spec-text-primary, #0f0f0f);
+    box-shadow: none;
+    border: 1px solid var(--yt-spec-10-percent-layer, rgba(128,128,128,0.25));
+}
+#${PANEL_ID}.is-inline .youyaku-header {
+    position: sticky;
+    top: var(--ytd-masthead-height, 56px);
+    z-index: 1;
+    flex-wrap: wrap;
+    border-radius: 14px 14px 0 0;
+    background: var(--yt-spec-base-background, #fff);
+}
+html.youyaku-split-view #${PANEL_ID}.is-inline .youyaku-header { top: 0; }
+#${PANEL_ID}.is-inline .youyaku-body {
+    overflow: visible;
+    overflow-wrap: anywhere;
+}
+/* YouTubeの色変数がmetadata内にだけ定義される構造でも、サイト自身の
+   テーマ属性へ追従する。OSの配色設定とYouTubeのテーマは独立している。 */
+html[dark] #${PANEL_ID}.is-inline { background: #272727; color: #f1f1f1; }
+html[dark] #${PANEL_ID}.is-inline .youyaku-header { background: #212121; }
 #${PANEL_ID} .youyaku-header {
     position: relative;
     flex: 0 0 auto;
@@ -1313,16 +1352,19 @@ async function requestSummary(button, videoId) {
 // ---- 結果パネル --------------------------------------------------------------
 
 function ensurePanel() {
-    let panel = document.getElementById(PANEL_ID);
+    let panel = summaryPanel || document.getElementById(PANEL_ID);
     if (panel) return panel;
     panel = document.createElement("div");
+    summaryPanel = panel;
     panel.id = PANEL_ID;
-    panel.setAttribute("role", "dialog");
+    panel.setAttribute("role", isMobile || isIOSDevice ? "dialog" : "region");
     panel.setAttribute("aria-label", "YouYakuTube");
-    document.body.appendChild(panel);
+    // デスクトップは挿入先が現れるまで切り離して保持し、動画へ重ねない。
+    if (isMobile || isIOSDevice) document.body.appendChild(panel);
 
     // パネル外クリックで閉じる。
     document.addEventListener("click", (e) => {
+        if (panel.classList.contains("is-inline")) return;
         const eventPath = typeof e.composedPath === "function" ? e.composedPath() : [];
         const summaryButton = e.target && typeof e.target.closest === "function"
             ? e.target.closest(`#${WATCH_BUTTON_ID}`)
@@ -1332,7 +1374,7 @@ function ensurePanel() {
         }
     });
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") panel.style.display = "none";
+        if (e.key === "Escape" && !panel.classList.contains("is-inline")) panel.style.display = "none";
     });
     panel.addEventListener("click", (event) => {
         const timestampLink = event.target.closest("a.youyaku-timestamp");
@@ -1345,7 +1387,7 @@ function ensurePanel() {
     });
 
     const scheduleViewportSync = () => {
-        if (panel.style.display === "none") return;
+        if (panel.style.display === "none" || panel.classList.contains("is-inline")) return;
         if (panelViewportFrame) cancelAnimationFrame(panelViewportFrame);
         panelViewportFrame = requestAnimationFrame(() => {
             panelViewportFrame = 0;
@@ -1358,6 +1400,58 @@ function ensurePanel() {
         window.visualViewport.addEventListener("scroll", scheduleViewportSync, { passive: true });
     }
     return panel;
+}
+
+function stopPanelMountObserver() {
+    if (panelMountObserver) panelMountObserver.disconnect();
+    panelMountRoots = [];
+    if (panelMountFrame) cancelAnimationFrame(panelMountFrame);
+    panelMountFrame = 0;
+}
+
+function mountInlinePanel() {
+    const panel = summaryPanel;
+    if (!panel || isMobile || isIOSDevice) return;
+    const videoId = currentWatchVideoId();
+    // 遷移直後の古い説明欄に、新しい動画の結果を差し込まない。
+    const watch = document.querySelector("ytd-watch-flexy:not([hidden])");
+    if (!videoId || panel.dataset.videoId !== videoId || watch?.getAttribute("video-id") !== videoId) return;
+    const primary = watch.querySelector("#primary-inner") || watch.querySelector("#primary");
+    const metadata = primary?.querySelector("ytd-watch-metadata");
+    // 現行YouTubeは説明欄とコメントを別々の.boxで包む。#below直下へ
+    // 配置してその二つの間に挟む。旧構造ではprimary直下を使う。
+    // コメントが未読込・無効でも、説明欄を目印に表示できる。
+    const parent = primary?.querySelector("#below") || primary;
+    const directChild = (element) => {
+        if (!parent?.contains(element)) return null;
+        while (element && element.parentElement !== parent) element = element.parentElement;
+        return element;
+    };
+    const anchor = directChild(metadata);
+    if (parent) {
+        const next = anchor ? anchor.nextSibling : directChild(parent.querySelector("ytd-comments, #comments"));
+        if (next !== panel && (panel.parentElement !== parent || (anchor && panel.previousSibling !== anchor))) {
+            parent.insertBefore(panel, next);
+        }
+    }
+    // コメント本文や動画フレームは監視せず、配置先までの祖先の直下だけを
+    // 監視する。説明欄やprimary全体の差し替えでも同じパネルを再配置する。
+    const roots = [];
+    for (let node = parent || watch; node; node = node.parentElement) {
+        roots.push(node);
+        if (node === watch) break;
+    }
+    if (roots.length === panelMountRoots.length && roots.every((node, i) => node === panelMountRoots[i])) return;
+    stopPanelMountObserver();
+    panelMountRoots = roots;
+    if (!panelMountObserver) panelMountObserver = new MutationObserver(() => {
+        if (panelMountFrame) return;
+        panelMountFrame = requestAnimationFrame(() => {
+            panelMountFrame = 0;
+            mountInlinePanel();
+        });
+    });
+    for (const root of roots) panelMountObserver.observe(root, { childList: true });
 }
 
 function positionPanel(panel, button) {
@@ -1382,22 +1476,8 @@ function positionPanel(panel, button) {
         panel.style.transform = "translateX(-50%)";
         return;
     }
-    panel.classList.remove("is-sheet");
-    panel.style.bottom = "";
-    panel.style.width = "";
-    panel.style.height = "";
-    panel.style.maxHeight = "";
-    panel.style.transform = "";
-    const rect = button && button.isConnected
-        ? button.getBoundingClientRect()
-        : { left: 12, right: 772, top: 12, bottom: 48 };
-    const width = Math.min(760, window.innerWidth - 24);
-    let left = rect.right - width;
-    left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
-    const panelHeight = Math.min(840, window.innerHeight - 24);
-    let top = Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panelHeight - 12));
-    panel.style.left = `${left}px`;
-    panel.style.top = `${top}px`;
+    panel.classList.add("is-inline");
+    mountInlinePanel();
 }
 
 function logPanelGeometry(panel, reason) {
@@ -1597,6 +1677,7 @@ function attachPanelActions(panel, ctx, plainForCopy, options = {}) {
 function showPanelLoading(ctx, taskName) {
     injectStyles();
     const panel = ensurePanel();
+    panel.dataset.videoId = ctx && ctx.videoId || currentWatchVideoId();
     panel.style.display = "flex";
     positionPanel(panel, ctx && ctx.button);
     panel.innerHTML = `
@@ -1611,6 +1692,7 @@ function showPanel(response, ctx) {
     logEvent("summary-panel-show", { videoId: ctx && ctx.videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind });
     injectStyles();
     const panel = ensurePanel();
+    panel.dataset.videoId = ctx.videoId;
     panel.style.display = "flex";
     positionPanel(panel, ctx.button);
 
@@ -2011,6 +2093,7 @@ function start() {
         // 永久に「動画を準備中」になる。必ず同じ試行で両方を収束させる。
         playbackControls.refresh();
         injectWatchSummaryButton();
+        mountInlinePanel();
         void maybeStartAutomaticSummary(currentWatchVideoId());
     };
 
@@ -2040,8 +2123,12 @@ function start() {
         userAllowedPlaybackVideoId = "";
         userPlayIntentUntil = 0;
         automaticSummaryVideoId = "";
-        const panel = document.getElementById(PANEL_ID);
-        if (panel) panel.style.display = "none";
+        stopPanelMountObserver();
+        if (summaryPanel) {
+            summaryPanel.style.display = "none";
+            summaryPanel.dataset.videoId = "";
+            if (summaryPanel.classList.contains("is-inline")) summaryPanel.remove();
+        }
         panelAnchorButton = null;
         const button = document.getElementById(WATCH_BUTTON_ID);
         if (button) (button.closest("#youyaku-watch-toolbar") || button).remove();
@@ -2066,7 +2153,10 @@ function start() {
         handleNavigationStart();
         handleNavigationReady();
     });
-    window.addEventListener("pagehide", clearNavigationTimers);
+    window.addEventListener("pagehide", () => {
+        clearNavigationTimers();
+        stopPanelMountObserver();
+    });
     window.addEventListener("pageshow", () => {
         navigationGeneration++;
         clearNavigationTimers();
