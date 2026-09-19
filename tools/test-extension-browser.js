@@ -67,7 +67,7 @@ importScripts('background.js');`);
             })()`]));
             for (const pin of [false, true]) {
                 await run(["set", "viewport", "1000", "1100"]);
-                await run(["eval", `(()=>{const b=document.querySelector('.youyaku-split-toggle');if((b.getAttribute('aria-pressed')==='true')!==${pin})b.click()})()`]);
+                await run(["eval", `(()=>{const b=document.querySelector('.youyaku-pin');if((b.getAttribute('aria-pressed')==='true')!==${pin})b.click()})()`]);
                 await run(["wait", "--fn", `document.documentElement.classList.contains('youyaku-split-view')===${pin}`]);
                 await run(["eval", "document.querySelector('#youyaku-panel').scrollIntoView({block:'start',behavior:'instant'})"]);
                 console.log(await run(["eval", `(()=>{
@@ -78,7 +78,18 @@ importScripts('background.js');`);
                     return 'sticky header and YouTube theme verified';
                 })()`]));
                 console.log(await run(["eval", `(()=>{const p=document.querySelector('#youyaku-panel'),r=p.getBoundingClientRect(),h=p.querySelector('.youyaku-header').getBoundingClientRect();if(r.width<=0||h.width>r.width+1||r.right>innerWidth+1)throw new Error('panel overflow');return 'pin=${pin}: width '+Math.round(r.width)+', header '+Math.round(h.top)})()`]));
+                if (!pin) {
+                    await run(["click", '[data-playback-action="play-toggle"]']);
+                    await run(["wait", "--fn", "!document.querySelector('#movie_player video').paused && document.querySelector('[data-playback-action=play-toggle]').getAttribute('aria-label')==='一時停止'"]);
+                    await run(["click", '[data-playback-action="play-toggle"]']);
+                    await run(["wait", "--fn", "document.querySelector('#movie_player video').paused && document.querySelector('[data-playback-action=play-toggle]').getAttribute('aria-label')==='再生'"]);
+                    console.log('live YouTube: unified header plays and pauses the video');
+                }
                 if (process.env.TEST_SCREENSHOT) await run(["screenshot", process.env.TEST_SCREENSHOT.replace(/\.png$/, pin ? '-pinned.png' : '-normal.png')]);
+            }
+            for (const width of [1200, 800, 480]) {
+                await run(["set", "viewport", String(width), "1100"]);
+                console.log(await run(["eval", `(()=>{const p=document.querySelector('#youyaku-panel'),h=p.querySelector('.youyaku-header'),r=h.getBoundingClientRect();if(h.scrollWidth>h.clientWidth+1||r.right>innerWidth+1)throw new Error('narrow header overflow');if(document.querySelectorAll('#youyaku-watch-button').length!==1)throw new Error('duplicate summary button');return 'header wraps at viewport ${width}px without overflow'})()`]));
             }
             await run(["eval", "document.querySelector('ytd-topbar-logo-renderer a, a#logo').click()"]);
             await run(["wait", "--fn", "location.pathname==='/' && !document.querySelector('#youyaku-panel')"]);
@@ -92,18 +103,18 @@ importScripts('background.js');`);
         await run(["wait", "--fn", "document.querySelector('[data-playback-action=volume-down]:not(:disabled)')"]);
         // 実YouTubeの通常表示・シアター表示を往復。映像とクリップ用ホストの位置を検査する。
         for (const theater of [false, true, false]) {
-            await run(["eval", "(()=>{const b=document.querySelector('.youyaku-split-toggle');if(b.getAttribute('aria-pressed')==='true')b.click()})()"]);
+            await run(["eval", "(()=>{const b=document.querySelector('.youyaku-pin');if(b.getAttribute('aria-pressed')==='true')b.click()})()"]);
             await run(["eval", `(()=>{const w=document.querySelector('ytd-watch-flexy');if(w.hasAttribute('theater')!==${theater})document.querySelector('.ytp-size-button').click()})()`]);
             await run(["wait", "--fn", `document.querySelector('ytd-watch-flexy').hasAttribute('theater')===${theater}`]);
             for (const enabled of [false, true]) {
-                await run(["eval", `(()=>{const b=document.querySelector('.youyaku-split-toggle');if((b.getAttribute('aria-pressed')==='true')!==${enabled})b.click()})()`]);
+                await run(["eval", `(()=>{const b=document.querySelector('.youyaku-pin');if((b.getAttribute('aria-pressed')==='true')!==${enabled})b.click()})()`]);
                 await run(["wait", "--fn", `document.documentElement.classList.contains('youyaku-split-view')===${enabled}`]);
                 if (enabled) {
                     await run(["wait", "--fn", `(()=>{const p=document.querySelector('#movie_player'),h=p.closest('ytd-player'),r=p.getBoundingClientRect(),hr=h.getBoundingClientRect();return !p.closest('#columns') && document.querySelector('ytd-watch-flexy').hasAttribute('theater') && Math.abs(hr.top-r.top)<1 && Math.abs(hr.height-r.height)<1 && r.height>0 && p.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`]);
                 }
             }
             console.log(`theater=${theater}: fixed host and visible player verified`);
-            await run(["eval", "document.querySelector('.youyaku-split-toggle').click()"]);
+            await run(["eval", "document.querySelector('.youyaku-pin').click()"]);
             await run(["wait", "--fn", `!document.documentElement.classList.contains('youyaku-split-view') && document.querySelector('ytd-watch-flexy').hasAttribute('theater')===${theater}`]);
             console.log(`pin disabled: original theater=${theater} restored`);
         }

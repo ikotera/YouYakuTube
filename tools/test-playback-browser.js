@@ -110,19 +110,35 @@ async function main() {
  await settle();
  check(document.querySelector('#youyaku-watch-button .youyaku-watch-logo'),'summary button has brand logo');
  const toolbarOrder=[...document.querySelector('#youyaku-watch-toolbar').children].map(element=>
-   element.id==='youyaku-watch-button'?'brand':element.dataset.playbackAction ||
-   (element.classList.contains('youyaku-speed-status')?'speed-status':element.classList.contains('youyaku-volume-status')?'volume-status':'pin'));
- check(toolbarOrder.join(',')==='brand,speed-up,speed-down,speed-status,volume-up,volume-down,volume-status,pin','toolbar controls use requested order');
+   element.id==='youyaku-watch-button'?'brand':element.dataset.playbackAction || element.dataset.panelAction || 'status');
+ check(toolbarOrder.join(',')==='brand,status,play-toggle,volume-up,volume-down,speed-up,speed-down,pin,compression-up,compression-down,regenerate,copy,back,close','header controls use requested left-to-right order');
+ check(document.querySelector('#youyaku-panel .youyaku-header #youyaku-watch-button') && !document.querySelector('ytd-watch-metadata #youyaku-watch-button'),'summary and playback controls are integrated only in panel');
+ check(document.querySelector('[data-playback-action="speed-up"] .youyaku-gauge-needle').getAttribute('d')==='M12 12L17.2 9','speed-up needle points at 2 oclock');
+ check(document.querySelector('[data-playback-action="speed-down"] .youyaku-gauge-needle').getAttribute('d')==='M12 12L6.8 15','speed-down needle points at 8 oclock');
  check(getComputedStyle(document.querySelector('#youyaku-watch-button')).backgroundColor==='rgba(0, 0, 0, 0)','summary brand has transparent background');
- check(document.querySelectorAll('[data-playback-action] .youyaku-control-icon').length===4,'four playback pictograms rendered');
- check(document.querySelector('.youyaku-split-toggle .youyaku-pin-icon'),'selected S5 pin pictogram rendered');
+ check(document.querySelectorAll('[data-playback-action] .youyaku-control-icon').length===5,'five playback pictograms rendered');
+ check(document.querySelector('.youyaku-pin .youyaku-pin-icon'),'simple white pin pictogram rendered');
  check([...document.querySelectorAll('[data-playback-action]')].every(b=>b.getAttribute('aria-label')&&!b.textContent.trim()),'icon buttons retain accessible labels without text');
- check(!document.querySelector('.youyaku-split-toggle').textContent.trim() && document.querySelector('.youyaku-split-toggle').getAttribute('aria-label'),'pin is icon-only but retains an accessible label');
+ check(!document.querySelector('.youyaku-pin').textContent.trim() && document.querySelector('.youyaku-pin').getAttribute('aria-label'),'pin is icon-only but retains an accessible label');
  check(v.playbackRate===1.5,'default speed (video='+v.playbackRate+', native='+p.nativeSpeed+')');
- check(document.querySelector('.youyaku-speed-status').textContent==='1.5倍','speed has its own status');
- check(document.querySelector('.youyaku-volume-status').textContent==='音量 100%','volume has its own status');
- check(!document.querySelector('.youyaku-split-toggle').classList.contains('is-off'),'enabled pin is not grayed out');
+ check(document.querySelector('.youyaku-speed-status').textContent==='速度: 1.5','speed has its own status');
+ check(document.querySelector('.youyaku-volume-status').textContent==='音量: 100','volume has its own status');
+ check(!document.querySelector('.youyaku-pin').classList.contains('is-off'),'enabled pin is not grayed out');
  check(p.nativeSpeed===1.5,'default speed synchronizes player');
+ const nativePlay=v.play,nativePause=v.pause;
+ let testPaused=true;
+ Object.defineProperty(v,'paused',{get:()=>testPaused,configurable:true});
+ v.play=()=>{testPaused=false;v.dispatchEvent(new Event('play'));return Promise.resolve()};
+ v.pause=()=>{testPaused=true;v.dispatchEvent(new Event('pause'))};
+ click('play-toggle');await settle();
+ check(!testPaused && document.querySelector('[data-playback-action="play-toggle"]').getAttribute('aria-label')==='一時停止','header play honors user intent despite auto-pause');
+ click('play-toggle');check(testPaused && document.querySelector('[data-playback-action="play-toggle"]').getAttribute('aria-label')==='再生','header pause toggles icon');
+ v.play=nativePlay;v.pause=nativePause;delete v.paused;
+ const ratioStatus=document.querySelector('.youyaku-ratio-status'),beforeRequests=testRequests.filter(r=>r.type==='summarize').length;
+ document.querySelector('.youyaku-compression-up').click();await settle();
+ check(testSettings.compressionRatio===6 && ratioStatus.textContent==='圧縮率: 6','compression up persists one step');
+ document.querySelector('.youyaku-compression-down').click();await settle();
+ check(testSettings.compressionRatio===5 && testRequests.filter(r=>r.type==='summarize').length===beforeRequests,'compression down does not trigger API');
  click('speed-up');check(v.playbackRate===1.6,'speed up');
  await settle();check(p.nativeSpeed===1.6,'speed button synchronizes player');
  click('speed-down');check(v.playbackRate===1.5,'speed down');
@@ -137,7 +153,9 @@ async function main() {
  await browser.storage.local.set({playbackWheelSensitivity:2});await settle();
  check(wheel(p,80,0) && v.playbackRate===0.4,'speed wheel applies configured 2x sensitivity');
  await browser.storage.local.set({playbackWheelSensitivity:1});await settle();
- p.setPlaybackRate(1.7);await settle();check(document.querySelector('.youyaku-speed-status').textContent.includes('1.7倍'),'native menu changes update toolbar');
+ p.setPlaybackRate(1.7);await settle();check(document.querySelector('.youyaku-speed-status').textContent.includes('速度: 1.7'),'native menu changes update toolbar');
+ p.setPlaybackRate(1);await settle();check(document.querySelector('.youyaku-speed-status .youyaku-gauge-needle').getAttribute('d')==='M12 12L9 6.8','normal speed needle points at 11 oclock');
+ p.setPlaybackRate(1.7);await settle();
  click('speed-up');await settle();check(p.nativeSpeed===1.8,'extension increments from native menu value');
  await settle();check(wheel(p,0,-80) && v.volume===0.03,'volume wheel applies default 2x sensitivity');await settle();check(p.nativeVolume===3 && p.dataset.sliderVolume==='3','wheel synchronizes native slider');
  check(!wheel(document.querySelector('#comments'),0,80),'comments retain scrolling');
@@ -150,11 +168,11 @@ async function main() {
  const host=p.closest('ytd-player');
  const visible=()=>host.getBoundingClientRect().top===56 && host.getBoundingClientRect().height===p.getBoundingClientRect().height && p.contains(document.elementFromPoint(innerWidth/2,200));
  check(visible() && w.hasAttribute('theater') && !p.closest('#columns'),'normal mode enters theater before pinning');
- document.querySelector('.youyaku-split-toggle').click();await settle();check(!host.classList.contains('youyaku-fixed-player-host') && !w.hasAttribute('theater'),'disable restores original normal mode');
- check(document.querySelector('.youyaku-split-toggle').classList.contains('is-off'),'disabled pin is grayed out');
- document.querySelector('.youyaku-split-toggle').click();await settle();check(visible(),'normal mode toggle restores visible player');
+ document.querySelector('.youyaku-pin').click();await settle();check(!host.classList.contains('youyaku-fixed-player-host') && !w.hasAttribute('theater'),'disable restores original normal mode');
+ check(document.querySelector('.youyaku-pin').classList.contains('is-off'),'disabled pin is grayed out');
+ document.querySelector('.youyaku-pin').click();await settle();check(visible(),'normal mode toggle restores visible player');
  p.querySelector('.ytp-size-button').click();await settle();check(!document.documentElement.classList.contains('youyaku-split-view') && !w.hasAttribute('theater'),'native normal selection releases fixed layout');
- document.querySelector('.youyaku-split-toggle').click();await settle();check(visible() && !testUnsafePin,'no fixed CSS before leaving columns');
+ document.querySelector('.youyaku-pin').click();await settle();check(visible() && !testUnsafePin,'no fixed CSS before leaving columns');
  Object.defineProperty(v,'videoWidth',{get:()=>4,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>3,configurable:true});
  v.dispatchEvent(new Event('loadedmetadata'));check(Math.abs(p.getBoundingClientRect().height-900)<1,'metadata applies intrinsic aspect ratio');
  Object.defineProperty(v,'videoWidth',{get:()=>16,configurable:true});Object.defineProperty(v,'videoHeight',{get:()=>9,configurable:true});
@@ -194,6 +212,22 @@ async function main() {
  await new Promise(r=>setTimeout(r,3500));
  check(document.querySelector('#youyaku-panel').textContent.includes('正常に要約できました。') && !summaryButton.disabled,'summary completes despite stalled diagnostic storage');
  check(nativeSummaryCalls===1,'one native request per summary');
+ const stableHeader=document.querySelector('#youyaku-watch-toolbar');
+ check(summaryButton===document.querySelector('#youyaku-watch-button') && !summaryButton.disabled,'summary completion retains original header button');
+ const savedClipboard=navigator.clipboard.writeText;
+ let copied='';navigator.clipboard.writeText=async text=>{copied=text};
+ document.querySelector('.youyaku-copy').click();await new Promise(r=>setTimeout(r,50));
+ check(copied.includes('正常に要約できました。') && !!document.querySelector('.youyaku-copy svg'),'copy exports text and retains pictogram');
+ navigator.clipboard.writeText=savedClipboard;
+ document.querySelector('.youyaku-compression-up').click();await new Promise(r=>setTimeout(r,50));
+ document.querySelector('.youyaku-regenerate').click();
+ check(!document.querySelector('[data-playback-action="speed-up"]').disabled,'summary generation keeps playback controls available');
+ document.querySelector('.youyaku-close').click();
+ await new Promise(r=>setTimeout(r,3500));
+ check(nativeSummaryCalls===2 && testRequests.filter(r=>r.type==='summarize').at(-1).compressionRatio===6,'regenerate uses chosen compression once');
+ check(document.querySelector('.youyaku-body').hidden,'completed regeneration preserves user collapsed state');
+ summaryButton.click();
+ document.querySelector('.youyaku-compression-down').click();await new Promise(r=>setTimeout(r,50));
  // 埋め込み表示は動画固定中も説明欄の後・コメントの前にあり、本文だけの
  // スクロールや外側クリックによる消失を起こさない。
  const panel=document.querySelector('#youyaku-panel'),metadata=document.querySelector('ytd-watch-metadata'),comments=document.querySelector('#comments');
@@ -216,9 +250,12 @@ async function main() {
  check(panel.isConnected && panel.textContent.includes('正常に要約できました。'),'comments disabled does not remove summary');
  below.append(commentsBox);
  panel.querySelector('.youyaku-close').click();await new Promise(r=>setTimeout(r,80));
- check(panel.style.display==='none','close stays closed after placement observer');
+ check(panel.querySelector('.youyaku-body').hidden && panel.style.display==='flex','close hides body but keeps header');
  showPanel({ok:true,text:JSON.stringify({summary:'再表示',key_points:[],conclusion:'確認'})},{button:summaryButton,videoId:'abcdefghijk'});
  check(panel.style.display==='flex' && document.querySelectorAll('#youyaku-panel').length===1,'summary can reopen without duplicates');
+ summaryButton.click();
+ check(!panel.querySelector('.youyaku-body').hidden && nativeSummaryCalls===2,'brand restores collapsed summary without API request');
+ check(stableHeader===document.querySelector('#youyaku-watch-toolbar'),'result updates preserve header element');
  const oldSend=browser.runtime.sendMessage,oldSendSummary=sendSummaryMessage;
  browser.runtime.sendMessage=request=>request.type==='summarize'?new Promise(()=>{}):oldSend(request);
  sendSummaryMessage=message=>oldSendSummary(message,30);
@@ -231,7 +268,7 @@ async function main() {
  document.querySelector('#youyaku-panel').style.display='none';testRequests.length=0;
  w.setAttribute('fullscreen','');await settle();check(!document.documentElement.classList.contains('youyaku-split-view'),'fullscreen suspends split');
  w.removeAttribute('fullscreen');await settle();check(document.documentElement.classList.contains('youyaku-split-view'),'fullscreen exit restores split');
- document.querySelector('.youyaku-split-toggle').click();await settle();check(!testSettings.splitPlayerView && !document.documentElement.classList.contains('youyaku-split-view'),'split toggle persists');
+ document.querySelector('.youyaku-pin').click();await settle();check(!testSettings.splitPlayerView && !document.documentElement.classList.contains('youyaku-split-view'),'split toggle persists');
  await browser.storage.local.set({splitPlayerView:true,defaultPlaybackSpeed:2,wheelPlaybackControls:false});await settle();
  check(v.playbackRate===2 && document.documentElement.classList.contains('youyaku-split-view'),'settings update active video');
  check(!wheel(p,80,0),'wheel can be disabled');
@@ -240,7 +277,7 @@ async function main() {
  // URLとwatch属性だけ先に更新され、内部playerが旧動画を約1.4秒返す実際のSPA競合を再現する。
  await browser.storage.local.set({wheelPlaybackControls:true});
  window.dispatchEvent(new Event('yt-navigate-start'));history.pushState({},'', '/watch?v=lmnopqrstuv');w.setAttribute('video-id','lmnopqrstuv');window.dispatchEvent(new Event('yt-navigate-finish'));
- check(!document.querySelector('#youyaku-panel'),'SPA navigation removes previous video summary');
+ check(!document.querySelector('#youyaku-panel')?.textContent.includes('応答がありません'),'SPA navigation removes previous video summary');
  // 実ページで観測された通り、sender.urlとgetVideoData()は旧動画のまま固定する。
  window.testSenderUrlOverride='/watch?v=abcdefghijk';
  await new Promise(r=>setTimeout(r,100));
@@ -269,13 +306,15 @@ async function main() {
  check(document.querySelectorAll('#youyaku-watch-toolbar').length===1,'late watch DOM still creates one toolbar');
  check(!document.querySelector('.youyaku-speed-status').textContent.includes('準備中') && !document.querySelector('.youyaku-volume-status').textContent.includes('準備中'),'home-to-watch late DOM convergence restores playback controls');
  check(!testRequests.some(r=>r.type==='summarize' || r.type==='startSummaryJob'),'no summary request from playback controls');
+ document.querySelector('.youyaku-back').click();await settle();
+ check(location.pathname==='/' && !document.querySelector('#youyaku-panel'),'back button follows browser history and clears summary panel');
  return {passed};
 })()`));
         await browser(["open", `${base}/watch?v=abcdefghijk`]);
         await browser(["wait", "--fn", "document.documentElement.classList.contains('youyaku-split-view')"]);
         console.log(await browser(["eval", "--stdin"], `
 (async()=>{
- const wait=ms=>new Promise(r=>setTimeout(r,ms)),toggle=document.querySelector('.youyaku-split-toggle');
+ const wait=ms=>new Promise(r=>setTimeout(r,ms)),toggle=document.querySelector('.youyaku-pin');
  toggle.click();await wait(150);
  const button=document.querySelector('.ytp-size-button'),original=button.onclick;button.onclick=()=>{};
  toggle.click();await wait(2800);

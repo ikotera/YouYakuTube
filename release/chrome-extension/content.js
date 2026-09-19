@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20260912-live-player-validation";
+const DEV_BUILD = "dev-20260919-unified-summary-header";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -53,6 +53,9 @@ let summaryPanel = null;
 let panelMountObserver = null;
 let panelMountRoots = [];
 let panelMountFrame = 0;
+let panelContext = null;
+let panelLoading = false;
+let panelCollapsed = false;
 let postAdPauseTimer = 0;
 
 // ---- 動画情報と設定 -----------------------------------------------------------
@@ -92,6 +95,10 @@ if (browser.storage && browser.storage.onChanged) {
                 if (key === "debugMode" && cachedPageSettings.debugMode) {
                     scheduleMobilePageProbe();
                 }
+                if (key === "compressionRatio" && panelContext && !panelLoading) {
+                    panelContext.compressionRatio = normalizeCompressionRatio(cachedPageSettings.compressionRatio);
+                    updateDesktopPanelState();
+                }
                 if (["defaultPlaybackSpeed", "wheelPlaybackControls", "playbackWheelSensitivity",
                     "volumeWheelSensitivity", "splitPlayerView"].includes(key)) {
                     playbackControls.configure(cachedPageSettings);
@@ -126,6 +133,12 @@ function extensionAssetUrl(path) {
 // textContent を直接更新すると img が失われるため、ラベル変更をこの関数へ集約する。
 function setWatchButtonLabel(button, label) {
     if (!button) return;
+    // 統合ヘッダーではブランドを消さず、進捗はステータス欄へ表示する。
+    if (button.closest(".youyaku-unified-header")) {
+        const task = button.closest(".youyaku-unified-header").querySelector(".youyaku-task-status");
+        task.textContent = String(label).trim() === SUMMARY_BUTTON_LABEL ? "" : label;
+        return;
+    }
     button.replaceChildren();
     if (label === SUMMARY_BUTTON_LABEL) {
         const logo = document.createElement("img");
@@ -138,6 +151,34 @@ function setWatchButtonLabel(button, label) {
     const text = document.createElement("span");
     text.textContent = label;
     button.appendChild(text);
+}
+
+// 添付された単色ピクトグラムをSVGで描く。currentColorだけを使うため、
+// 小さなボタンでも輪郭を保ち、白抜き表示と無効時のグレー表示を共用できる。
+function controlIcon(name) {
+    const paths = {
+        play: '<path d="M6 3.5a1 1 0 0 1 1.5-.87l14 8.5a1 1 0 0 1 0 1.74l-14 8.5A1 1 0 0 1 6 20.5z" fill="currentColor" stroke="none"/>',
+        pause: '<rect x="5" y="3" width="5" height="18" rx="2" fill="currentColor" stroke="none"/><rect x="14" y="3" width="5" height="18" rx="2" fill="currentColor" stroke="none"/>',
+        "volume-up": '<path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor" stroke="none"/><path d="M15 9q4 3 0 6M17.5 6q7 6 0 12M20 3q10 9 0 18" stroke-width="1.8"/>',
+        "volume-down": '<path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor" stroke="none"/><path d="M16 9q4 3 0 6"/>',
+        pin: '<path d="M15 2l7 7-2 2-2-1-4 5v3l-2 2-4-4-6 6 4-8-3-3 2-2h3l5-4-1-1z" fill="currentColor" stroke="none"/>',
+        "compression-up": '<path d="M12 2v6M8 5l4 4 4-4M4 12h16M12 22v-6M8 19l4-4 4 4"/>',
+        "compression-down": '<path d="M4 3h16M4 21h16M12 7v10M8 10l4-4 4 4M8 14l4 4 4-4"/>',
+        regenerate: '<path d="M20 7A9 9 0 1 0 20 17M20 3v5h-5"/>',
+        copy: '<rect x="3" y="6" width="13" height="16" rx="3"/><path d="M8 2h10a3 3 0 0 1 3 3v12"/>',
+        back: '<path d="M9 5l-6 6 6 6M3 11h12a5 5 0 0 1 0 10H5"/>',
+        close: '<path d="M5 5l14 14M19 5L5 19" stroke-width="2"/>',
+    };
+    if (name.startsWith("speed")) {
+        // 時計の針の方向: 2時（上げる）・11時（1倍）・8時（下げる）。
+        const end = name === "speed-up" ? "17.2 9" : name === "speed-down" ? "6.8 15" : "9 6.8";
+        paths[name] = `<path d="M7.5 16.5l-1.9 1.9a9 9 0 1 1 12.8 0l-1.9-1.9"/><path class="youyaku-gauge-needle" d="M12 12L${end}"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>`;
+    }
+    return `<svg class="youyaku-control-icon${name.startsWith("speed") ? " youyaku-speed-icon" : ""}${name === "pin" ? " youyaku-pin-icon" : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name] || ""}</svg>`;
+}
+
+function iconButton(name, label, attributes = "") {
+    return `<button type="button" class="youyaku-icon-button youyaku-${name}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" ${attributes}>${controlIcon(name)}</button>`;
 }
 
 // ---- スタイル注入（新規 CSS ファイルを避け、JS から挿入） --------------------
@@ -1476,6 +1517,7 @@ function positionPanel(panel, button) {
         panel.style.transform = "translateX(-50%)";
         return;
     }
+
     panel.classList.add("is-inline");
     mountInlinePanel();
 }
@@ -1624,6 +1666,146 @@ function panelHeaderHtml(ctx) {
     `;
 }
 
+function desktopPanelHeaderHtml(videoId) {
+    const playback = (action, icon, title) => iconButton(icon, title, `data-playback-action="${action}"`);
+    return `<div id="youyaku-watch-toolbar" class="youyaku-header youyaku-unified-header" role="group" aria-label="YouYakuTube 操作">
+        <button id="${WATCH_BUTTON_ID}" type="button" data-video-id="${escapeHtml(videoId)}" aria-label="要約を作成・表示" title="要約を作成・表示" aria-controls="youyaku-summary-body" aria-expanded="true">
+            <img class="youyaku-watch-logo" src="${escapeHtml(extensionAssetUrl(BRAND_LOGO_PATH))}" alt="" aria-hidden="true"><span>YouYakuTube</span>
+        </button>
+        <div class="youyaku-header-status" role="status" aria-live="polite">
+            <span class="youyaku-speed-status">${controlIcon("speed-normal")}<span class="youyaku-speed-value">速度: —</span></span>
+            <span class="youyaku-volume-status">音量: —</span><span class="youyaku-ratio-status">圧縮率: 5</span>
+            <span class="youyaku-task-status"></span>
+        </div>
+        ${playback("play-toggle", "play", "再生")}
+        ${playback("volume-up", "volume-up", "音量を1%上げる")}
+        ${playback("volume-down", "volume-down", "音量を1%下げる")}
+        ${playback("speed-up", "speed-up", "再生速度を0.1倍上げる")}
+        ${playback("speed-down", "speed-down", "再生速度を0.1倍下げる")}
+        ${iconButton("pin", "動画画面を固定", 'data-panel-action="pin" aria-pressed="false"')}
+        ${iconButton("compression-up", "圧縮率を1上げる（要約を短くする）", 'data-panel-action="compression-up"')}
+        ${iconButton("compression-down", "圧縮率を1下げる（要約を長くする）", 'data-panel-action="compression-down"')}
+        ${iconButton("regenerate", "再生成", 'data-panel-action="regenerate"')}
+        ${iconButton("copy", "コピー", 'data-panel-action="copy"')}
+        ${iconButton("back", "前のページへ戻る", 'data-panel-action="back"')}
+        ${iconButton("close", "要約本文を閉じる", 'data-panel-action="close" aria-controls="youyaku-summary-body" aria-expanded="true"')}
+    </div>`;
+}
+
+function setPanelCollapsed(collapsed) {
+    panelCollapsed = collapsed;
+    const panel = summaryPanel;
+    if (!panel) return;
+    panel.classList.toggle("is-collapsed", collapsed);
+    const body = panel.querySelector(".youyaku-body");
+    if (body) body.hidden = collapsed;
+    for (const button of panel.querySelectorAll(`#${WATCH_BUTTON_ID}, .youyaku-close`)) {
+        button.setAttribute("aria-expanded", String(!collapsed));
+    }
+    const close = panel.querySelector(".youyaku-close");
+    if (close) {
+        // 本文を閉じても再生操作を残す。再クリックでも本文を復帰できる。
+        close.title = collapsed ? "要約本文を開く" : "要約本文を閉じる";
+        close.setAttribute("aria-label", close.title);
+    }
+}
+
+function updateDesktopPanelState() {
+    if (!panelContext || !summaryPanel) return;
+    const header = summaryPanel.querySelector(".youyaku-unified-header");
+    if (!header) return;
+    const ratio = normalizeCompressionRatio(panelContext.compressionRatio);
+    header.querySelector(".youyaku-ratio-status").textContent = `圧縮率: ${ratio}`;
+    header.querySelector(".youyaku-compression-up").disabled = panelLoading || ratio >= MAX_COMPRESSION_RATIO;
+    header.querySelector(".youyaku-compression-down").disabled = panelLoading || ratio <= MIN_COMPRESSION_RATIO;
+    header.querySelector(".youyaku-regenerate").disabled = panelLoading;
+    header.querySelector(".youyaku-copy").disabled = panelLoading || !panelContext.currentPlainForCopy;
+    playbackControls.attach(header.querySelector(`#${WATCH_BUTTON_ID}`));
+}
+
+function ensureDesktopPanel(videoId) {
+    const panel = ensurePanel();
+    if (panelContext?.videoId !== videoId || !panel.querySelector(".youyaku-unified-header")) {
+        panelContext = { videoId, title: currentVideoTitle(), transcript: "", compressionRatio: normalizeCompressionRatio(cachedPageSettings?.compressionRatio) };
+        panelLoading = false;
+        panelCollapsed = false;
+        panel.innerHTML = desktopPanelHeaderHtml(videoId) + '<div id="youyaku-summary-body" class="youyaku-body"><p class="youyaku-muted">YouYakuTubeをクリックすると要約を作成します。</p></div>';
+        const brand = panel.querySelector(`#${WATCH_BUTTON_ID}`);
+        panelContext.button = brand;
+        brand.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (transcriptRouteFailure(videoId)) return;
+            setPanelCollapsed(false);
+            if (panelLoading || panelContext.currentResponse?.ok) return;
+            automaticSummaryVideoId = videoId;
+            void requestSummary(brand, videoId);
+        });
+        panel.querySelector(".youyaku-unified-header").addEventListener("click", async event => {
+            const button = event.target.closest("[data-panel-action]");
+            if (!button || button.disabled || panelContext?.videoId !== currentWatchVideoId()) return;
+            const action = button.dataset.panelAction;
+            if (action === "pin") return; // 動画固定の状態と保存はplaybackControlsが管理する。
+            event.preventDefault();
+            event.stopPropagation();
+            if (action === "close") setPanelCollapsed(!panelCollapsed);
+            else if (action === "back") {
+                panel.style.display = "none";
+                window.history.back();
+            } else if (action.startsWith("compression-")) {
+                const ratio = normalizeCompressionRatio(panelContext.compressionRatio + (action === "compression-up" ? 1 : -1));
+                panelContext.compressionRatio = ratio;
+                updateDesktopPanelState();
+                // 増減は設定変更のみ。再生成ボタンを押した時に一回だけAPIへ送る。
+                await browser.storage.local.set({ compressionRatio: ratio });
+            } else if (action === "regenerate") {
+                setPanelCollapsed(false);
+                automaticSummaryVideoId = videoId;
+                void requestSummaryRefresh(panelContext);
+            } else if (action === "copy") {
+                try {
+                    await navigator.clipboard.writeText(panelContext.currentPlainForCopy || "");
+                    button.title = "コピーしました";
+                } catch (_) { button.title = "コピーできませんでした"; }
+                button.setAttribute("aria-label", button.title);
+                const status = panel.querySelector(".youyaku-task-status");
+                status.textContent = button.title;
+                window.setTimeout(() => {
+                    button.title = "コピー";
+                    button.setAttribute("aria-label", "コピー");
+                    if (!panelLoading && status.isConnected) status.textContent = "";
+                }, 1500);
+            }
+        });
+    }
+    panel.dataset.videoId = videoId;
+    panel.style.display = "flex";
+    positionPanel(panel, panelContext.button);
+    updateDesktopPanelState();
+    return panel;
+}
+
+function renderDesktopPanel(ctx, bodyHtml, loading) {
+    if (ctx.videoId !== currentWatchVideoId()) return;
+    const panel = ensureDesktopPanel(ctx.videoId);
+    // ヘッダーは再描画せず、本文と状態だけを更新する。処理中のボタン参照、
+    // キーボードフォーカス、動画操作のリスナーが失われるのを防ぐ。
+    ctx.button = panel.querySelector(`#${WATCH_BUTTON_ID}`);
+    ctx.compressionRatio = normalizeCompressionRatio(ctx.compressionRatio ?? panelContext?.compressionRatio);
+    panelContext = ctx;
+    panelLoading = loading;
+    panel.querySelector(".youyaku-body").innerHTML = bodyHtml;
+    setPanelCollapsed(panelCollapsed);
+    let version = panel.querySelector(".youyaku-version");
+    if (debugModeEnabled() && !version) {
+        version = document.createElement("p");
+        version.className = "youyaku-version";
+        panel.querySelector(".youyaku-body").prepend(version);
+    }
+    if (version) version.textContent = DEV_BUILD;
+    updateDesktopPanelState();
+}
+
 function attachPanelActions(panel, ctx, plainForCopy, options = {}) {
     panel.querySelector(".youyaku-close").addEventListener("click", () => {
         panel.style.display = "none";
@@ -1675,7 +1857,13 @@ function attachPanelActions(panel, ctx, plainForCopy, options = {}) {
 }
 
 function showPanelLoading(ctx, taskName) {
+    if (ctx.videoId !== currentWatchVideoId()) return;
     injectStyles();
+    if (!isMobile && !isIOSDevice) {
+        renderDesktopPanel(ctx, `<p class="youyaku-muted">${escapeHtml(taskName)}…</p>`, true);
+        setSummaryButtonTask(ctx.button, taskName);
+        return;
+    }
     const panel = ensurePanel();
     panel.dataset.videoId = ctx && ctx.videoId || currentWatchVideoId();
     panel.style.display = "flex";
@@ -1689,6 +1877,7 @@ function showPanelLoading(ctx, taskName) {
 }
 
 function showPanel(response, ctx) {
+    if (ctx.videoId !== currentWatchVideoId()) return;
     logEvent("summary-panel-show", { videoId: ctx && ctx.videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind });
     injectStyles();
     const panel = ensurePanel();
@@ -1731,13 +1920,19 @@ function showPanel(response, ctx) {
         bodyHtml = renderErrorHtml(kind, response);
     }
 
+    ctx.currentResponse = response;
+    ctx.currentPlainForCopy = plainForCopy;
+    if (!isMobile && !isIOSDevice) {
+        renderDesktopPanel(ctx, bodyHtml, false);
+        setWatchButtonLabel(ctx.button, SUMMARY_BUTTON_LABEL);
+        logPanelGeometry(panel, "result");
+        return;
+    }
     panel.innerHTML = `
         ${panelHeaderHtml(ctx)}
         <div class="youyaku-body">${bodyHtml}</div>
     `;
 
-    ctx.currentResponse = response;
-    ctx.currentPlainForCopy = plainForCopy;
     attachPanelActions(panel, ctx, plainForCopy);
     logPanelGeometry(panel, "result");
 }
@@ -2010,6 +2205,13 @@ function injectWatchSummaryButton() {
         return;
     }
 
+    if (!isMobile && !isIOSDevice) {
+        // 自動要約がオフでもヘッダーを常設し、再生・手動要約への入口を残す。
+        if (!document.querySelector("ytd-watch-flexy:not([hidden]) ytd-watch-metadata")) return;
+        ensureDesktopPanel(videoId);
+        return;
+    }
+
     if (existing) {
         existing.dataset.videoId = videoId;
         if (!existing.disabled && !existing.classList.contains("is-busy")) {
@@ -2129,6 +2331,9 @@ function start() {
             summaryPanel.dataset.videoId = "";
             if (summaryPanel.classList.contains("is-inline")) summaryPanel.remove();
         }
+        panelContext = null;
+        panelLoading = false;
+        panelCollapsed = false;
         panelAnchorButton = null;
         const button = document.getElementById(WATCH_BUTTON_ID);
         if (button) (button.closest("#youyaku-watch-toolbar") || button).remove();
@@ -2202,37 +2407,6 @@ const playbackControls = (() => {
     const PLAYER_SYNC_RETRY_WINDOW_MS = 8000;
     const PLAYER_SYNC_RETRY_INTERVAL_MS = 300;
 
-    // 選定済みピクトグラムを小さなSVGとして直接埋め込む。
-    // 主線はcurrentColorでYouTubeの明暗テーマへ追従し、操作方向だけを赤で強調する。
-    const CONTROL_ICON_MARKUP = {
-        "speed-up": `<svg class="youyaku-control-icon youyaku-speed-icon" viewBox="0 0 64 56" aria-hidden="true" focusable="false">
-            <path d="M8 37 A24 24 0 0 1 56 37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
-            <path d="M12 25l5 5M24 16l2 7M32 13v8M40 16l-2 7M52 25l-5 5" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-            <path d="M19 43L32 30l13 13" fill="none" stroke="#ff2a1a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>`,
-        "speed-down": `<svg class="youyaku-control-icon youyaku-speed-icon" viewBox="0 0 64 56" aria-hidden="true" focusable="false">
-            <path d="M8 37 A24 24 0 0 1 56 37" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
-            <path d="M12 25l5 5M24 16l2 7M32 13v8M40 16l-2 7M52 25l-5 5" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-            <path d="M19 34l13 13 13-13" fill="none" stroke="#ff2a1a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>`,
-        "volume-up": `<svg class="youyaku-control-icon" viewBox="0 0 64 56" aria-hidden="true" focusable="false">
-            <path d="M7 22h10L29 11v34L17 34H7z" fill="currentColor"/>
-            <path d="M35 21q8 7 0 14M42 15q15 13 0 26M49 9q22 19 0 38" fill="none" stroke="#ff2a1a" stroke-width="6" stroke-linecap="round"/>
-        </svg>`,
-        "volume-down": `<svg class="youyaku-control-icon" viewBox="0 0 64 56" aria-hidden="true" focusable="false">
-            <path d="M10 22h12L35 11v34L22 34H10z" fill="currentColor"/>
-            <path d="M43 20q9 8 0 16" fill="none" stroke="#ff2a1a" stroke-width="7" stroke-linecap="round"/>
-        </svg>`,
-        // S5案: コンパクトな画面と中央の押しピンだけで固定状態を表す。
-        // ボタン外枠や状態色はCSS側が担当するため、SVGには装飾を含めない。
-        "pin": `<svg class="youyaku-control-icon youyaku-pin-icon" viewBox="0 0 64 56" aria-hidden="true" focusable="false">
-            <rect x="10" y="17" width="44" height="32" rx="6" fill="none" stroke="currentColor" stroke-width="5"/>
-            <rect x="22" y="3" width="20" height="7" rx="3.5" fill="#ff2a1a"/>
-            <rect x="27" y="9" width="10" height="12" fill="#ff2a1a"/>
-            <rect x="21" y="18" width="22" height="7" rx="3.5" fill="#ff2a1a"/>
-            <path d="M29 24h6l-2 20a1 1 0 0 1-2 0z" fill="#ff2a1a"/>
-        </svg>`,
-    };
 
     function normalizedSpeed(value) {
         const parsed = Number(value);
@@ -2256,22 +2430,48 @@ const playbackControls = (() => {
     function updateLabels() {
         const toolbar = document.getElementById(TOOLBAR_ID);
         if (!toolbar) return;
-        const available = !!video && !adActive();
+        const liveVideo = !!video && videoId === currentWatchVideoId();
+        const available = liveVideo && !adActive();
         toolbar.querySelectorAll("[data-playback-action]").forEach(button => {
-            button.disabled = !available;
+            button.disabled = button.dataset.playbackAction === "play-toggle" ? !liveVideo : !available;
         });
         const unavailableText = !video ? "動画を準備中" : adActive() ? "広告再生中" : "";
-        const speedStatus = toolbar.querySelector(".youyaku-speed-status");
+        const speedStatus = toolbar.querySelector(".youyaku-speed-value");
         if (speedStatus) {
-            const text = speedSyncError || unavailableText || `${Number(video.playbackRate.toFixed(2))}倍`;
+            const text = unavailableText || `速度: ${video.playbackRate.toFixed(1)}`;
             if (speedStatus.textContent !== text) speedStatus.textContent = text;
+            const gauge = toolbar.querySelector(".youyaku-speed-status .youyaku-gauge-needle");
+            if (gauge) gauge.setAttribute("d", !video || video.playbackRate === 1 ? "M12 12L9 6.8" : video.playbackRate > 1 ? "M12 12L17.2 9" : "M12 12L6.8 15");
         }
         const volumeStatus = toolbar.querySelector(".youyaku-volume-status");
         if (volumeStatus) {
-            const text = volumeSyncError || unavailableText || `音量 ${video.muted ? 0 : Math.round(video.volume * 100)}%`;
+            const text = unavailableText ? "音量: —" : `音量: ${video.muted ? 0 : Math.round(video.volume * 100)}`;
             if (volumeStatus.textContent !== text) volumeStatus.textContent = text;
         }
-        const toggle = toolbar.querySelector(".youyaku-split-toggle");
+        const status = toolbar.querySelector(".youyaku-header-status");
+        if (status) status.title = [speedSyncError, volumeSyncError].filter(Boolean).join(" / ");
+        const task = toolbar.querySelector(".youyaku-task-status");
+        if (task && !panelLoading) {
+            if (speedSyncError || volumeSyncError) {
+                task.textContent = speedSyncError ? "速度同期エラー" : "音量同期エラー";
+                task.dataset.playbackError = "true";
+            } else if (task.dataset.playbackError) {
+                task.textContent = "";
+                delete task.dataset.playbackError;
+            }
+        }
+        const play = toolbar.querySelector('[data-playback-action="play-toggle"]');
+        if (play) {
+            const paused = !video || video.paused || video.ended;
+            const icon = paused ? "play" : "pause";
+            if (play.dataset.icon !== icon) {
+                play.innerHTML = controlIcon(icon);
+                play.dataset.icon = icon;
+            }
+            play.title = paused ? "再生" : "一時停止";
+            play.setAttribute("aria-label", play.title);
+        }
+        const toggle = toolbar.querySelector(".youyaku-pin");
         if (toggle) {
             const enabled = settings.splitPlayerView && !splitPaused;
             const actionLabel = enabled ? "動画固定をオフにする" : "動画固定をオンにする";
@@ -2362,7 +2562,18 @@ const playbackControls = (() => {
     }
 
     function change(action) {
-        if (!video || adActive()) return;
+        if (!video || videoId !== currentWatchVideoId()) return;
+        if (action === "play-toggle") {
+            if (video.paused || video.ended) {
+                // 明示的な再生操作は自動再生抑制から除外し、現在位置を維持する。
+                userAllowedPlaybackVideoId = videoId;
+                userPlayIntentUntil = Date.now() + 3000;
+                video.play()?.catch(error => logEvent("player-play-error", { error: String(error) }));
+            } else video.pause();
+            updateLabels();
+            return;
+        }
+        if (adActive()) return;
         if (action.startsWith("speed")) {
             clearSpeedTimers();
             const base = speedSyncRunning ? desiredSpeed : video.playbackRate;
@@ -2621,6 +2832,7 @@ const playbackControls = (() => {
                 video.addEventListener("resize", updateSplit);
                 video.addEventListener("ratechange", onRateChange);
                 video.addEventListener("volumechange", updateLabels);
+                for (const type of ["play", "pause", "ended", "emptied"]) video.addEventListener(type, updateLabels);
                 for (const type of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"]) video.addEventListener(type, updateSplit);
                 scheduleSpeed();
             }
@@ -2640,42 +2852,17 @@ const playbackControls = (() => {
 
     function attach(summary) {
         if (isMobile || isIOSDevice) return;
-        let toolbar = summary.closest(`#${TOOLBAR_ID}`);
-        if (!toolbar) {
-            toolbar = document.createElement("div");
-            toolbar.id = TOOLBAR_ID;
-            summary.before(toolbar);
-            toolbar.appendChild(summary);
-            const appendControlButton = (action, title) => {
-                const button = document.createElement("button");
-                button.type = "button";
-                button.className = "youyaku-playback-control";
-                button.dataset.playbackAction = action;
-                button.innerHTML = CONTROL_ICON_MARKUP[action];
-                button.title = title;
-                button.setAttribute("aria-label", title);
-                button.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); change(action); });
-                toolbar.appendChild(button);
-            };
-
-            // ブランド、速度操作、速度値、音量操作、音量値、固定の順をDOMでも保証する。
-            appendControlButton("speed-up", "再生速度を0.1倍上げる");
-            appendControlButton("speed-down", "再生速度を0.1倍下げる");
-            const speedStatus = document.createElement("span");
-            speedStatus.className = "youyaku-playback-status youyaku-speed-status";
-            speedStatus.setAttribute("role", "status");
-            toolbar.appendChild(speedStatus);
-            appendControlButton("volume-up", "音量を1%上げる");
-            appendControlButton("volume-down", "音量を1%下げる");
-            const volumeStatus = document.createElement("span");
-            volumeStatus.className = "youyaku-playback-status youyaku-volume-status";
-            volumeStatus.setAttribute("role", "status");
-            toolbar.appendChild(volumeStatus);
-            const toggle = document.createElement("button");
-            toggle.type = "button";
-            toggle.className = "youyaku-playback-control youyaku-split-toggle";
-            toggle.innerHTML = CONTROL_ICON_MARKUP.pin;
-            toggle.title = "動画を上部に固定し、残りの領域でコメントをスクロール";
+        const toolbar = summary.closest(`#${TOOLBAR_ID}`);
+        if (!toolbar) return;
+        if (!toolbar.dataset.playbackBound) {
+            toolbar.dataset.playbackBound = "true";
+            toolbar.querySelectorAll("[data-playback-action]").forEach(button => {
+                button.addEventListener("click", event => {
+                    event.preventDefault(); event.stopPropagation();
+                    change(button.dataset.playbackAction);
+                });
+            });
+            const toggle = toolbar.querySelector(".youyaku-pin");
             toggle.addEventListener("click", async event => {
                 event.preventDefault(); event.stopPropagation();
                 settings.splitPlayerView = !(settings.splitPlayerView && !splitPaused);
@@ -2684,7 +2871,6 @@ const playbackControls = (() => {
                 updateSplit();
                 await browser.storage.local.set({ splitPlayerView: settings.splitPlayerView });
             });
-            toolbar.appendChild(toggle);
         }
         updateLabels();
     }
@@ -2710,7 +2896,8 @@ const playbackControls = (() => {
         volumeSyncError = "";
         pendingSpeed = null;
         speedSyncError = "";
-        document.getElementById(TOOLBAR_ID)?.remove();
+        // ヘッダーは要約UIが所有する。プレーヤー再接続では破棄しない。
+        updateLabels();
     }
 
     function unbindVideo() {
@@ -2720,6 +2907,7 @@ const playbackControls = (() => {
         video.removeEventListener("resize", updateSplit);
         video.removeEventListener("ratechange", onRateChange);
         video.removeEventListener("volumechange", updateLabels);
+        for (const type of ["play", "pause", "ended", "emptied"]) video.removeEventListener(type, updateLabels);
         for (const type of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"]) video.removeEventListener(type, updateSplit);
     }
 
@@ -2732,6 +2920,10 @@ const playbackControls = (() => {
             playbackWheelSensitivity: normalizedWheelSensitivity(next.playbackWheelSensitivity, 1),
             volumeWheelSensitivity: normalizedWheelSensitivity(next.volumeWheelSensitivity, 2),
         };
+        if (panelContext && !panelLoading && !panelContext.currentResponse) {
+            panelContext.compressionRatio = normalizeCompressionRatio(next.compressionRatio);
+            updateDesktopPanelState();
+        }
         if (changed) { desiredSpeed = normalizedSpeed(settings.defaultPlaybackSpeed); scheduleSpeed(); }
         queueRefresh();
     }
@@ -2740,17 +2932,28 @@ const playbackControls = (() => {
         if (isMobile || isIOSDevice) return;
         const style = document.createElement("style");
         style.textContent = `
-#${TOOLBAR_ID} { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0; }
-#${TOOLBAR_ID} button { min-height:36px; padding:7px 10px; border:1px solid var(--yt-spec-10-percent-layer, #8886); border-radius:9px; background:var(--yt-spec-badge-chip-background, #8882); color:var(--yt-spec-text-primary, inherit); font:600 13px/1.2 system-ui; cursor:pointer; }
-#${TOOLBAR_ID} #${WATCH_BUTTON_ID} { margin:0 !important; min-height:40px; padding:4px 2px; border:0; border-radius:0; background:transparent; color:var(--yt-spec-text-primary, inherit); font-size:18px; font-weight:700; }
-#${TOOLBAR_ID} .youyaku-playback-control { width:44px; height:40px; min-height:40px; padding:3px; display:inline-flex; align-items:center; justify-content:center; }
-#${TOOLBAR_ID} .youyaku-control-icon { display:block; width:34px; height:30px; overflow:visible; }
-#${TOOLBAR_ID} .youyaku-speed-icon { width:36px; height:32px; }
-#${TOOLBAR_ID} button:disabled { opacity:.45; cursor:default; }
-#${TOOLBAR_ID} button:focus-visible { outline:2px solid #0a84ff; outline-offset:2px; }
-#${TOOLBAR_ID} .youyaku-playback-status { min-width:42px; font:600 14px/1.2 system-ui; font-variant-numeric:tabular-nums; color:var(--yt-spec-text-primary, inherit); white-space:nowrap; }
-#${TOOLBAR_ID} .youyaku-volume-status { min-width:68px; }
-#${TOOLBAR_ID} .youyaku-split-toggle.is-off { opacity:.45; filter:grayscale(1); }
+/* 白抜きアイコンのコントラストを保つため、操作ヘッダーは明暗テーマ共通で
+   チャコール色にする。本文は引き続きYouTubeのテーマに合わせる。 */
+#${PANEL_ID} #${TOOLBAR_ID} { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:3px; margin:0; padding:8px 10px; color:#fff; background:#212121; }
+#${PANEL_ID} #${TOOLBAR_ID} button { min-height:32px; padding:4px; border:0; border-radius:6px; background:transparent; color:#fff; font:600 13px/1.2 system-ui; cursor:pointer; }
+#${PANEL_ID} #${TOOLBAR_ID} button:hover:not(:disabled) { background:#ffffff20; }
+#${PANEL_ID} #${TOOLBAR_ID} #${WATCH_BUTTON_ID} { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; min-height:36px; font-size:16px; font-weight:700; }
+#${TOOLBAR_ID} .youyaku-watch-logo { width:28px; height:22px; }
+#${PANEL_ID} #${TOOLBAR_ID} .youyaku-icon-button { width:30px; height:32px; display:inline-flex; align-items:center; justify-content:center; }
+#${TOOLBAR_ID} .youyaku-control-icon { display:block; flex:0 0 auto; width:24px; height:24px; overflow:visible; }
+#${PANEL_ID} #${TOOLBAR_ID} button:disabled { opacity:.35; cursor:default; }
+#${PANEL_ID} #${TOOLBAR_ID} button:focus-visible { outline:2px solid #75baff; outline-offset:2px; }
+#${TOOLBAR_ID} .youyaku-header-status { display:flex; flex-wrap:wrap; align-items:center; column-gap:7px; row-gap:2px; margin:0 5px; min-width:0; font:500 11px/1.5 system-ui; font-variant-numeric:tabular-nums; }
+#${TOOLBAR_ID} .youyaku-header-status > span { white-space:nowrap; }
+#${TOOLBAR_ID} .youyaku-speed-status { display:inline-flex; align-items:center; gap:3px; }
+#${TOOLBAR_ID} .youyaku-speed-status .youyaku-control-icon { width:16px; height:16px; }
+#${TOOLBAR_ID} .youyaku-task-status:empty { display:none; }
+#${TOOLBAR_ID} .youyaku-task-status { color:#c9ddff; }
+#${TOOLBAR_ID} .youyaku-pin.is-off { opacity:.4; }
+#${PANEL_ID} #${TOOLBAR_ID} .youyaku-close { margin-left:auto; }
+#${PANEL_ID}.is-collapsed .youyaku-body { display:none; }
+#${PANEL_ID}.is-collapsed #${TOOLBAR_ID} { border-radius:14px; border-bottom:0; }
+#${PANEL_ID}.is-collapsed .youyaku-close svg { transform:rotate(45deg); }
 html.${SPLIT_CLASS}, html.${SPLIT_CLASS} body { overflow:hidden !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy #columns { position:fixed !important; top:calc(var(--youyaku-player-top) + var(--youyaku-player-height)) !important; bottom:0 !important; left:0 !important; width:100% !important; max-width:none !important; height:auto !important; min-height:0 !important; overflow-y:auto !important; overflow-x:hidden !important; overscroll-behavior-y:contain; }
 html.${SPLIT_CLASS} ytd-watch-flexy #player, html.${SPLIT_CLASS} ytd-watch-flexy #full-bleed-container { height:0 !important; min-height:0 !important; padding:0 !important; }
