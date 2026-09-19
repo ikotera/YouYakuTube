@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20260919-unified-summary-header";
+const DEV_BUILD = "dev-20260919-speed-reset-transcript-autohide";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -497,6 +497,33 @@ function transcriptPanelContainer() {
     return panels.find((p) =>
         transcriptElementIsRendered(p) && /transcript/i.test(p.getAttribute("target-id") || "")
     ) || null;
+}
+
+// 要約の材料を読み終えた文字起こしは、動画横の「関連情報」パネルに残さない。
+// YouTubeには説明、コメント、チャプターも同じ engagement panel として存在するため、
+// transcriptPanelContainer() が特定した文字起こしだけを閉じる。
+function hideTranscriptRelatedPanel(reason = "transcript-read") {
+    const panel = transcriptPanelContainer();
+    if (!panel || !transcriptElementIsRendered(panel)) return false;
+    const closeButton = Array.from(panel.querySelectorAll("button, yt-button-shape button"))
+        .find((button) => /^(close transcript|文字起こしを閉じる|閉じる)$/i.test(
+            String(button.getAttribute("aria-label") || button.getAttribute("title") || button.textContent || "").trim()
+        ));
+    if (!closeButton) {
+        logEvent("transcript-panel-close-unavailable", {
+            reason,
+            targetId: panel.getAttribute("target-id") || "",
+            title: panelTitle(panel),
+        });
+        return false;
+    }
+    closeButton.click();
+    logEvent("transcript-panel-hidden", {
+        reason,
+        targetId: panel.getAttribute("target-id") || "",
+        title: panelTitle(panel),
+    });
+    return true;
 }
 
 function transcriptSegmentElements(container) {
@@ -1085,6 +1112,16 @@ function waitForTranscriptResult(expectedVideoId, timeoutMs, signal, attempts) {
 async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase) {
     const attempts = [];
     const startedScrollY = window.scrollY;
+    let openedTranscriptPanel = false;
+
+    // 成功、読込失敗、時間切れのいずれでも、自動取得で開いた関連情報を閉じる。
+    // ユーザーが既に開いていたパネルは所有しないため、勝手に閉じない。
+    const finish = (result) => {
+        if (openedTranscriptPanel) {
+            result.transcriptPanelHidden = hideTranscriptRelatedPanel(result.ok ? "transcript-read" : "transcript-failed");
+        }
+        return result;
+    };
 
     let routeFailure = transcriptRouteFailure(expectedVideoId);
     if (routeFailure === "watch-page-not-ready") {
@@ -1097,24 +1134,24 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
     }
     if (signal.aborted || generation !== transcriptAttemptGeneration) routeFailure = "navigation-changed";
     if (routeFailure) {
-        return {
+        return finish({
             ok: false,
             reason: routeFailure,
             attempts,
             scrollDelta: window.scrollY - startedScrollY,
             pageProbe: routeFailure === "unsupported-mobile-dom" ? mobilePageProbe() : null,
-        };
+        });
     }
 
     const playbackReady = await waitForStableMainVideo(expectedVideoId, signal, onPhase);
     if (!playbackReady.ok || signal.aborted || generation !== transcriptAttemptGeneration) {
-        return {
+        return finish({
             ok: false,
             reason: playbackReady.reason || "navigation-changed",
             attempts,
             scrollDelta: window.scrollY - startedScrollY,
             playbackState: playbackReady.state || youtubePlaybackState(expectedVideoId),
-        };
+        });
     }
     if (playbackReady.sawAdvertisement) {
         attempts.push({
@@ -1128,7 +1165,7 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
 
     const cached = cachedTranscriptForVideo(expectedVideoId);
     if (cached) {
-        return {
+        return finish({
             ok: true,
             text: cached.text,
             lineCount: cached.lineCount,
@@ -1136,13 +1173,13 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
             attempts,
             quality: cached.quality,
             scrollDelta: window.scrollY - startedScrollY,
-        };
+        });
     }
 
     let lines = transcriptSegmentsFromDom();
     const existingQuality = transcriptQuality(lines);
     if (existingQuality.complete) {
-        return { ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-existing", attempts, quality: existingQuality, scrollDelta: window.scrollY - startedScrollY };
+        return finish({ ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-existing", attempts, quality: existingQuality, scrollDelta: window.scrollY - startedScrollY });
     }
     if (lines.length) {
         attempts.push({ action: "wait-existing-transcript", quality: existingQuality });
@@ -1154,9 +1191,9 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
         );
         if (existingResult.ok) {
             lines = existingResult.lines;
-            return { ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-existing-completed", attempts, quality: existingResult.quality, scrollDelta: window.scrollY - startedScrollY };
+            return finish({ ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-existing-completed", attempts, quality: existingResult.quality, scrollDelta: window.scrollY - startedScrollY });
         }
-        return {
+        return finish({
             ok: false,
             reason: existingResult.reason || "transcript-partial-timeout",
             lineCount: existingQuality.lineCount,
@@ -1165,7 +1202,7 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
             segmentCount: existingResult.segmentCount || 0,
             scrollDelta: window.scrollY - startedScrollY,
             panelProbe: transcriptPanelProbe(),
-        };
+        });
     }
 
     let button = findTranscriptButtonInDescription();
@@ -1173,24 +1210,25 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
         button = await waitForDomCondition(findTranscriptButtonInDescription, TRANSCRIPT_BUTTON_WAIT_MS, signal);
     }
     if (signal.aborted || generation !== transcriptAttemptGeneration) {
-        return { ok: false, reason: "navigation-changed", attempts, scrollDelta: window.scrollY - startedScrollY };
+        return finish({ ok: false, reason: "navigation-changed", attempts, scrollDelta: window.scrollY - startedScrollY });
     }
     if (!button || !clickShowTranscript(attempts)) {
-        return {
+        return finish({
             ok: false,
             reason: "transcript-button-not-found",
             attempts,
             scrollDelta: window.scrollY - startedScrollY,
             panelProbe: transcriptPanelProbe(),
-        };
+        });
     }
+    openedTranscriptPanel = true;
 
     const result = await waitForTranscriptResult(expectedVideoId, TRANSCRIPT_CONTENT_WAIT_MS, signal, attempts);
     if (result.ok) {
         lines = result.lines;
-        return { ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-opened", attempts, quality: result.quality, scrollDelta: window.scrollY - startedScrollY };
+        return finish({ ok: true, text: lines.join("\n"), lineCount: lines.length, source: "transcript-dom-opened", attempts, quality: result.quality, scrollDelta: window.scrollY - startedScrollY });
     }
-    return {
+    return finish({
         ok: false,
         reason: result.reason || "transcript-dom-empty",
         lineCount: result.quality ? result.quality.lineCount : 0,
@@ -1201,7 +1239,7 @@ async function runTranscriptAttempt(expectedVideoId, generation, signal, onPhase
         engagementPanels: Array.from(document.querySelectorAll("ytd-engagement-panel-section-list-renderer"))
             .map((p) => p.getAttribute("target-id") || "?"),
         panelProbe: transcriptPanelProbe(),
-    };
+    });
 }
 
 // 同じ動画の同時要求は共有し、SPA 遷移または別動画の要求で即座に中断する。
@@ -1681,6 +1719,7 @@ function desktopPanelHeaderHtml(videoId) {
         ${playback("volume-up", "volume-up", "音量を1%上げる")}
         ${playback("volume-down", "volume-down", "音量を1%下げる")}
         ${playback("speed-up", "speed-up", "再生速度を0.1倍上げる")}
+        ${playback("speed-normal", "speed-normal", "再生速度を1倍に戻す")}
         ${playback("speed-down", "speed-down", "再生速度を0.1倍下げる")}
         ${iconButton("pin", "動画画面を固定", 'data-panel-action="pin" aria-pressed="false"')}
         ${iconButton("compression-up", "圧縮率を1上げる（要約を短くする）", 'data-panel-action="compression-up"')}
@@ -2577,7 +2616,9 @@ const playbackControls = (() => {
         if (action.startsWith("speed")) {
             clearSpeedTimers();
             const base = speedSyncRunning ? desiredSpeed : video.playbackRate;
-            desiredSpeed = normalizedSpeed(Math.max(0.1, base + (action === "speed-up" ? 0.1 : -0.1)));
+            desiredSpeed = action === "speed-normal"
+                ? 1
+                : normalizedSpeed(Math.max(0.1, base + (action === "speed-up" ? 0.1 : -0.1)));
             applySpeed();
         } else {
             const base = requestedVolume != null ? requestedVolume / 100 : (video.muted ? 0 : video.volume);

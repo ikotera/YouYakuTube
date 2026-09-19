@@ -111,12 +111,13 @@ async function main() {
  check(document.querySelector('#youyaku-watch-button .youyaku-watch-logo'),'summary button has brand logo');
  const toolbarOrder=[...document.querySelector('#youyaku-watch-toolbar').children].map(element=>
    element.id==='youyaku-watch-button'?'brand':element.dataset.playbackAction || element.dataset.panelAction || 'status');
- check(toolbarOrder.join(',')==='brand,status,play-toggle,volume-up,volume-down,speed-up,speed-down,pin,compression-up,compression-down,regenerate,copy,back,close','header controls use requested left-to-right order');
+ check(toolbarOrder.join(',')==='brand,status,play-toggle,volume-up,volume-down,speed-up,speed-normal,speed-down,pin,compression-up,compression-down,regenerate,copy,back,close','header controls use requested left-to-right order');
  check(document.querySelector('#youyaku-panel .youyaku-header #youyaku-watch-button') && !document.querySelector('ytd-watch-metadata #youyaku-watch-button'),'summary and playback controls are integrated only in panel');
  check(document.querySelector('[data-playback-action="speed-up"] .youyaku-gauge-needle').getAttribute('d')==='M12 12L17.2 9','speed-up needle points at 2 oclock');
  check(document.querySelector('[data-playback-action="speed-down"] .youyaku-gauge-needle').getAttribute('d')==='M12 12L6.8 15','speed-down needle points at 8 oclock');
+ check(document.querySelector('[data-playback-action="speed-normal"] .youyaku-gauge-needle').getAttribute('d')==='M12 12L9 6.8','speed-normal needle points at 11 oclock');
  check(getComputedStyle(document.querySelector('#youyaku-watch-button')).backgroundColor==='rgba(0, 0, 0, 0)','summary brand has transparent background');
- check(document.querySelectorAll('[data-playback-action] .youyaku-control-icon').length===5,'five playback pictograms rendered');
+ check(document.querySelectorAll('[data-playback-action] .youyaku-control-icon').length===6,'six playback pictograms rendered');
  check(document.querySelector('.youyaku-pin .youyaku-pin-icon'),'simple white pin pictogram rendered');
  check([...document.querySelectorAll('[data-playback-action]')].every(b=>b.getAttribute('aria-label')&&!b.textContent.trim()),'icon buttons retain accessible labels without text');
  check(!document.querySelector('.youyaku-pin').textContent.trim() && document.querySelector('.youyaku-pin').getAttribute('aria-label'),'pin is icon-only but retains an accessible label');
@@ -142,6 +143,8 @@ async function main() {
  click('speed-up');check(v.playbackRate===1.6,'speed up');
  await settle();check(p.nativeSpeed===1.6,'speed button synchronizes player');
  click('speed-down');check(v.playbackRate===1.5,'speed down');
+ click('speed-up');click('speed-up');check(v.playbackRate===1.7,'speed can move away from normal');
+ click('speed-normal');check(v.playbackRate===1,'speed-normal returns playback to 1x');
  click('volume-down');check(v.volume===0.99,'volume down');await settle();check(p.nativeVolume===99 && p.dataset.sliderVolume==='99','player state and slider synchronized');
  click('volume-up');check(v.volume===1,'volume up');
  for(let i=0;i<30;i++)click('speed-up');check(v.playbackRate===4,'speed ceiling');
@@ -212,6 +215,15 @@ async function main() {
  await new Promise(r=>setTimeout(r,3500));
  check(document.querySelector('#youyaku-panel').textContent.includes('正常に要約できました。') && !summaryButton.disabled,'summary completes despite stalled diagnostic storage');
  check(nativeSummaryCalls===1,'one native request per summary');
+ // 自動取得で開いた文字起こし関連情報だけを閉じ、説明などの別パネルには触れない。
+ const related=document.createElement('ytd-engagement-panel-section-list-renderer');
+ related.setAttribute('target-id','engagement-panel-searchable-transcript');related.setAttribute('visibility','ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+ related.style.cssText='display:block;width:240px;height:140px';
+ const segment=document.createElement('transcript-segment-view-model');segment.innerHTML='<span class="segment-timestamp">0:00</span><span class="segment-text">字幕</span>';
+ const transcriptClose=document.createElement('button');transcriptClose.setAttribute('aria-label','Close transcript');let transcriptClosed=0;transcriptClose.onclick=()=>{transcriptClosed++;related.setAttribute('visibility','ENGAGEMENT_PANEL_VISIBILITY_HIDDEN')};related.append(segment,transcriptClose);document.body.append(related);
+ const unrelated=document.createElement('ytd-engagement-panel-section-list-renderer');unrelated.setAttribute('target-id','engagement-panel-structured-description');unrelated.setAttribute('visibility','ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');unrelated.style.cssText='display:block;width:240px;height:140px';const unrelatedClose=document.createElement('button');unrelatedClose.setAttribute('aria-label','Close');let unrelatedClosed=0;unrelatedClose.onclick=()=>unrelatedClosed++;unrelated.append(unrelatedClose);document.body.append(unrelated);
+ check(hideTranscriptRelatedPanel('test') && transcriptClosed===1 && unrelatedClosed===0,'auto-hide closes only transcript related panel');
+ related.remove();unrelated.remove();
  const stableHeader=document.querySelector('#youyaku-watch-toolbar');
  check(summaryButton===document.querySelector('#youyaku-watch-button') && !summaryButton.disabled,'summary completion retains original header button');
  const savedClipboard=navigator.clipboard.writeText;
