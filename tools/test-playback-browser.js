@@ -126,6 +126,7 @@ async function main() {
  check(document.querySelector('.youyaku-volume-status').textContent==='音量: 100','volume has its own status');
  check(!document.querySelector('.youyaku-pin').classList.contains('is-off'),'enabled pin is not grayed out');
  check(p.nativeSpeed===1.5,'default speed synchronizes player');
+ check(!document.querySelector('#youyaku-playback-value-overlay'),'initial default speed has no overlay');
  const nativePlay=v.play,nativePause=v.pause;
  let testPaused=true;
  Object.defineProperty(v,'paused',{get:()=>testPaused,configurable:true});
@@ -141,11 +142,19 @@ async function main() {
  document.querySelector('.youyaku-compression-down').click();await settle();
  check(testSettings.compressionRatio===5 && testRequests.filter(r=>r.type==='summarize').length===beforeRequests,'compression down does not trigger API');
  click('speed-up');check(v.playbackRate===1.6,'speed up');
+ const overlay=()=>document.querySelector('#youyaku-playback-value-overlay');
+ check(overlay()?.textContent==='再生速度 1.6倍' && overlay().classList.contains('is-visible'),'speed change appears over video');
+ const playerRect=p.getBoundingClientRect(),overlayRect=overlay().getBoundingClientRect();
+ check(Math.abs((overlayRect.left+overlayRect.right)/2-(playerRect.left+playerRect.right)/2)<2 && Math.abs((overlayRect.top+overlayRect.bottom)/2-(playerRect.top+playerRect.bottom)/2)<2 && getComputedStyle(overlay()).pointerEvents==='none','overlay is centered and does not intercept playback');
  await settle();check(p.nativeSpeed===1.6,'speed button synchronizes player');
  click('speed-down');check(v.playbackRate===1.5,'speed down');
  click('speed-up');click('speed-up');check(v.playbackRate===1.7,'speed can move away from normal');
  click('speed-normal');check(v.playbackRate===1,'speed-normal returns playback to 1x');
- click('volume-down');check(v.volume===0.99,'volume down');await settle();check(p.nativeVolume===99 && p.dataset.sliderVolume==='99','player state and slider synchronized');
+ check(overlay().textContent==='再生速度 1.0倍','1x reset appears over video');
+ click('volume-down');check(v.volume===0.99,'volume down');
+ check(overlay().textContent==='音量 99%' && document.querySelectorAll('#youyaku-playback-value-overlay').length===1,'volume replaces speed in the same overlay');
+ await settle();check(p.nativeVolume===99 && p.dataset.sliderVolume==='99','player state and slider synchronized');
+ await new Promise(r=>setTimeout(r,1500));check(!overlay().classList.contains('is-visible'),'overlay fades after a few seconds');
  click('volume-up');check(v.volume===1,'volume up');
  for(let i=0;i<30;i++)click('speed-up');check(v.playbackRate===4,'speed ceiling');
  for(let i=0;i<40;i++)click('speed-down');check(v.playbackRate===0.1,'speed floor');
@@ -157,10 +166,13 @@ async function main() {
  check(wheel(p,80,0) && v.playbackRate===0.4,'speed wheel applies configured 2x sensitivity');
  await browser.storage.local.set({playbackWheelSensitivity:1});await settle();
  p.setPlaybackRate(1.7);await settle();check(document.querySelector('.youyaku-speed-status').textContent.includes('速度: 1.7'),'native menu changes update toolbar');
+ check(overlay().textContent==='再生速度 1.7倍' && overlay().classList.contains('is-visible'),'native speed menu also displays overlay');
  p.setPlaybackRate(1);await settle();check(document.querySelector('.youyaku-speed-status .youyaku-gauge-needle').getAttribute('d')==='M12 12L9 6.8','normal speed needle points at 11 oclock');
  p.setPlaybackRate(1.7);await settle();
  click('speed-up');await settle();check(p.nativeSpeed===1.8,'extension increments from native menu value');
  await settle();check(wheel(p,0,-80) && v.volume===0.03,'volume wheel applies default 2x sensitivity');await settle();check(p.nativeVolume===3 && p.dataset.sliderVolume==='3','wheel synchronizes native slider');
+ p.setVolume(57);await settle();check(overlay().textContent==='音量 57%' && overlay().classList.contains('is-visible'),'native volume slider also displays overlay');
+ p.setVolume(3);await settle();
  check(!wheel(document.querySelector('#comments'),0,80),'comments retain scrolling');
  check(!wheel(p,0,80,{ctrlKey:true}),'pinch zoom untouched');
  check(!wheel(p.querySelector('input'),0,80),'editable controls untouched');
@@ -293,6 +305,7 @@ async function main() {
  // 実ページで観測された通り、sender.urlとgetVideoData()は旧動画のまま固定する。
  window.testSenderUrlOverride='/watch?v=abcdefghijk';
  await new Promise(r=>setTimeout(r,100));
+ check(!document.querySelector('#youyaku-playback-value-overlay'),'SPA navigation clears previous video overlay');
  check(wheel(p,0,80),'volume wheel is accepted while internal player still has old video');
  await new Promise(r=>setTimeout(r,2800));
  check(document.querySelectorAll('#youyaku-watch-toolbar').length===1 && v.playbackRate===2,'SPA video reuse and no duplicate toolbar');

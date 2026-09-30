@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20260919-speed-reset-transcript-autohide";
+const DEV_BUILD = "dev-20260930-playback-value-overlay";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -2414,6 +2414,7 @@ function start() {
 // 音量を video だけへ書くと、スライダーと内部保存値が古いままになり元へ戻る。
 const playbackControls = (() => {
     const TOOLBAR_ID = "youyaku-watch-toolbar";
+    const OVERLAY_ID = "youyaku-playback-value-overlay";
     const SPLIT_CLASS = "youyaku-split-view";
     const FIXED_HOST_CLASS = "youyaku-fixed-player-host";
     let fixedHost = null;
@@ -2442,6 +2443,9 @@ const playbackControls = (() => {
     let pendingSpeed = null;
     let speedSyncRunning = false;
     let speedSyncError = "";
+    let overlayTimer = 0;
+    let observedSpeed = null;
+    let observedVolume = null;
     const speedTimers = new Set();
     const PLAYER_SYNC_RETRY_WINDOW_MS = 8000;
     const PLAYER_SYNC_RETRY_INTERVAL_MS = 300;
@@ -2464,6 +2468,34 @@ const playbackControls = (() => {
 
     function adActive() {
         return !!player && (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting"));
+    }
+
+    // プレーヤーの子要素に置くことで通常表示・シアター・固定・全画面の移動に追従する。
+    // 連続操作では同じ要素の数値だけ更新し、最後の操作から数秒後に消す。
+    function showValueOverlay(kind, value) {
+        if (!player?.isConnected || !video || adActive() || videoId !== currentWatchVideoId()) return;
+        let overlay = player.querySelector(`#${OVERLAY_ID}`);
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.id = OVERLAY_ID;
+            // ホイールの連続入力を読み上げキューへ積まない。現在値は操作ヘッダーで参照できる。
+            overlay.setAttribute("aria-hidden", "true");
+            player.appendChild(overlay);
+        }
+        const speedText = kind === "speed" ? value.toFixed(2).replace(/0$/, "") : "";
+        overlay.textContent = kind === "speed" ? `再生速度 ${speedText}倍` : `音量 ${value}%`;
+        overlay.classList.add("is-visible");
+        clearTimeout(overlayTimer);
+        overlayTimer = setTimeout(() => {
+            overlay.classList.remove("is-visible");
+            overlayTimer = 0;
+        }, 2400);
+    }
+
+    function clearValueOverlay() {
+        clearTimeout(overlayTimer);
+        overlayTimer = 0;
+        document.getElementById(OVERLAY_ID)?.remove();
     }
 
     function updateLabels() {
@@ -2596,7 +2628,20 @@ const playbackControls = (() => {
     }
 
     function onRateChange() {
+        const current = video ? video.playbackRate : null;
+        const changed = observedSpeed != null && current !== observedSpeed;
+        observedSpeed = current;
+        // 初期速度の適用・拡張自身の同期はユーザー操作として再表示しない。
+        if (changed && !speedTimers.size && !speedSyncRunning && !pendingSpeed) showValueOverlay("speed", current);
         if (video && !adActive() && !speedTimers.size && !speedSyncRunning) desiredSpeed = normalizedSpeed(video.playbackRate);
+        updateLabels();
+    }
+
+    function onVolumeChange() {
+        const current = video ? (video.muted ? 0 : Math.round(video.volume * 100)) : null;
+        const changed = observedVolume != null && current !== observedVolume;
+        observedVolume = current;
+        if (changed && !volumeSyncRunning && requestedVolume == null) showValueOverlay("volume", current);
         updateLabels();
     }
 
@@ -2615,12 +2660,15 @@ const playbackControls = (() => {
         if (adActive()) return;
         if (action.startsWith("speed")) {
             clearSpeedTimers();
+            const before = video.playbackRate;
             const base = speedSyncRunning ? desiredSpeed : video.playbackRate;
             desiredSpeed = action === "speed-normal"
                 ? 1
                 : normalizedSpeed(Math.max(0.1, base + (action === "speed-up" ? 0.1 : -0.1)));
             applySpeed();
+            if (video.playbackRate !== before) showValueOverlay("speed", video.playbackRate);
         } else {
+            const before = video.muted ? 0 : Math.round(video.volume * 100);
             const base = requestedVolume != null ? requestedVolume / 100 : (video.muted ? 0 : video.volume);
             const next = Math.round(Math.min(1, Math.max(0, base + (action === "volume-up" ? 0.01 : -0.01))) * 100) / 100;
             video.volume = next;
@@ -2635,6 +2683,7 @@ const playbackControls = (() => {
                 retryCount: 0,
             };
             void syncVolume();
+            if (requestedVolume !== before) showValueOverlay("volume", requestedVolume);
         }
         updateLabels();
     }
@@ -2827,6 +2876,7 @@ const playbackControls = (() => {
         if (!id || (nextWatch && nextWatch.getAttribute("video-id") !== id)) { setSplit(false); return; }
         const changedVideoId = videoId !== id;
         if (changedVideoId) {
+            clearValueOverlay();
             videoId = id;
             desiredSpeed = normalizedSpeed(settings.defaultPlaybackSpeed);
             // 前の動画で表示したエラーを新しい動画へ持ち越さない。
@@ -2851,6 +2901,7 @@ const playbackControls = (() => {
         }
         const nextPlayer = watch && watch.querySelector("#movie_player");
         if (player !== nextPlayer) {
+            clearValueOverlay();
             playerObserver?.disconnect();
             player = nextPlayer;
             if (player) {
@@ -2868,11 +2919,13 @@ const playbackControls = (() => {
             unbindVideo();
             video = nextVideo;
             if (video) {
+                observedSpeed = video.playbackRate;
+                observedVolume = video.muted ? 0 : Math.round(video.volume * 100);
                 video.addEventListener("loadedmetadata", scheduleSpeed);
                 video.addEventListener("loadedmetadata", updateSplit);
                 video.addEventListener("resize", updateSplit);
                 video.addEventListener("ratechange", onRateChange);
-                video.addEventListener("volumechange", updateLabels);
+                video.addEventListener("volumechange", onVolumeChange);
                 for (const type of ["play", "pause", "ended", "emptied"]) video.addEventListener(type, updateLabels);
                 for (const type of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"]) video.addEventListener(type, updateSplit);
                 scheduleSpeed();
@@ -2918,6 +2971,7 @@ const playbackControls = (() => {
 
     function reset() {
         clearSpeedTimers();
+        clearValueOverlay();
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
         setSplit(false);
@@ -2947,7 +3001,9 @@ const playbackControls = (() => {
         video.removeEventListener("loadedmetadata", updateSplit);
         video.removeEventListener("resize", updateSplit);
         video.removeEventListener("ratechange", onRateChange);
-        video.removeEventListener("volumechange", updateLabels);
+        video.removeEventListener("volumechange", onVolumeChange);
+        observedSpeed = null;
+        observedVolume = null;
         for (const type of ["play", "pause", "ended", "emptied"]) video.removeEventListener(type, updateLabels);
         for (const type of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"]) video.removeEventListener(type, updateSplit);
     }
@@ -2995,6 +3051,8 @@ const playbackControls = (() => {
 #${PANEL_ID}.is-collapsed .youyaku-body { display:none; }
 #${PANEL_ID}.is-collapsed #${TOOLBAR_ID} { border-radius:14px; border-bottom:0; }
 #${PANEL_ID}.is-collapsed .youyaku-close svg { transform:rotate(45deg); }
+#movie_player > #${OVERLAY_ID} { position:absolute; top:50%; left:50%; z-index:80; transform:translate(-50%,-50%); pointer-events:none; user-select:none; white-space:nowrap; padding:12px 20px; border-radius:12px; background:rgba(0,0,0,.76); color:#fff; font:700 clamp(20px,3vw,34px)/1.3 system-ui; font-variant-numeric:tabular-nums; text-shadow:0 1px 2px #000; opacity:0; transition:opacity .18s ease; }
+#movie_player > #${OVERLAY_ID}.is-visible { opacity:1; }
 html.${SPLIT_CLASS}, html.${SPLIT_CLASS} body { overflow:hidden !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy #columns { position:fixed !important; top:calc(var(--youyaku-player-top) + var(--youyaku-player-height)) !important; bottom:0 !important; left:0 !important; width:100% !important; max-width:none !important; height:auto !important; min-height:0 !important; overflow-y:auto !important; overflow-x:hidden !important; overscroll-behavior-y:contain; }
 html.${SPLIT_CLASS} ytd-watch-flexy #player, html.${SPLIT_CLASS} ytd-watch-flexy #full-bleed-container { height:0 !important; min-height:0 !important; padding:0 !important; }

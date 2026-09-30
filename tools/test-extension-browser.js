@@ -84,8 +84,18 @@ importScripts('background.js');`);
                     await run(["click", '[data-playback-action="play-toggle"]']);
                     await run(["wait", "--fn", "document.querySelector('#movie_player video').paused && document.querySelector('[data-playback-action=play-toggle]').getAttribute('aria-label')==='再生'"]);
                     console.log('live YouTube: unified header plays and pauses the video');
+                    await run(["click", '[data-playback-action="speed-up"]']);
+                    await run(["wait", "--fn", "!!document.querySelector('#youyaku-playback-value-overlay.is-visible')"]);
+                    console.log(await run(["eval", `(()=>{
+                        const p=document.querySelector('#movie_player').getBoundingClientRect(),o=document.querySelector('#youyaku-playback-value-overlay'),r=o.getBoundingClientRect();
+                        if(!o.textContent.startsWith('再生速度 ')||Math.abs((r.left+r.right-p.left-p.right)/2)>2||Math.abs((r.top+r.bottom-p.top-p.bottom)/2)>2||getComputedStyle(o).pointerEvents!=='none')throw new Error('playback overlay geometry');
+                        return 'live YouTube: playback value centered over video';
+                    })()`]));
                 }
-                if (process.env.TEST_SCREENSHOT) await run(["screenshot", process.env.TEST_SCREENSHOT.replace(/\.png$/, pin ? '-pinned.png' : '-normal.png')]);
+                if (process.env.TEST_SCREENSHOT) {
+                    if (!pin) await run(["eval", "document.querySelector('#movie_player').scrollIntoView({block:'center',behavior:'instant'})"]);
+                    await run(["screenshot", process.env.TEST_SCREENSHOT.replace(/\.png$/, pin ? '-pinned.png' : '-normal.png')]);
+                }
             }
             for (const width of [1200, 800, 480]) {
                 await run(["set", "viewport", String(width), "1100"]);
