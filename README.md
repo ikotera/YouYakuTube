@@ -2,9 +2,9 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.14` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.15` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
-現在はGeminiプロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
+現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
 ## 主な機能
 
@@ -23,7 +23,8 @@ YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選ん
 - 時刻リンク付きの重要ポイント
 - 動画タイトルへの答えを示す一文の結語
 - 24時間の端末内キャッシュ
-- Geminiモデル一覧の動的取得と、選択モデルに依存しない送信間隔制御
+- AIプロバイダーの選択（Google Gemini／Anthropic Claude）と、プロバイダーごとのAPIキー保存
+- モデル一覧の動的取得と、プロバイダー別の送信間隔制御（Gemini 5秒・Claude 2秒）
 - API キーの Keychain 保存
 - デバッグモード時の診断情報と JSONL ログ
 
@@ -63,7 +64,7 @@ flowchart LR
 - Rust 1.88以降（Chrome Companion開発時）
 - Node.js（Chromeパッケージ生成とテスト）
 - agent-browser（実Chrome＋Companionの開発時E2E試験）
-- Gemini API キー
+- Gemini API キー、または Claude API キー（Anthropic Console で発行）
 - 任意: `FOT-BudoStd-L.otf`
 
 FOT-Budo はリポジトリへ同梱しません。ビルド時に `~/Library/Fonts/` または `/Library/Fonts/` に同名ファイルがあれば、機能拡張のリソースへコピーします。見つからない場合はシステムフォントへフォールバックします。
@@ -90,7 +91,7 @@ npm run install:companion:macos
 1. Chromeの拡張機能管理画面でデベロッパーモードを有効にします。
 2. 「パッケージ化されていない拡張機能を読み込む」で`dist/chrome`を選択します。
 3. macOSでは`npm run install:companion:macos`でNative Messagingホストを登録します。
-4. 設定画面からGemini APIキーを保存します。
+4. 設定画面でAIプロバイダーを選び、そのAPIキーを保存します。
 
 開発版の固定Chrome拡張IDは`pcmdploibdkffomopenpcajnincmajkl`です。Native Messagingの登録定義は`native/packaging/chrome`にもあります。Chrome Web Store提出時は`YOUYAKUTUBE_CHROME_STORE=1 npm run build:chrome`として開発キーを除外します。一般配布用の署名済みmacOS／Windowsインストーラーは未実装です。
 
@@ -148,7 +149,7 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 
 4. Chromeで`chrome://extensions`を開き、デベロッパーモードをオンにします。
 5. 「パッケージ化されていない拡張機能を読み込む」から`release/chrome-extension`を選択します。拡張IDが`pcmdploibdkffomopenpcajnincmajkl`であることを確認します。
-6. Chromeを再起動し、YouYakuTubeの設定画面でGemini APIキーを保存します。
+6. Chromeを再起動し、YouYakuTubeの設定画面でAIプロバイダーを選び、そのAPIキーを保存します。
 
 更新時はリポジトリをpullし、手順2〜3でCompanionを更新してから、`chrome://extensions`で機能拡張を再読み込みします。ChromeがWindows上のNative Messagingホストを見つける仕組みとレジストリ位置は[Chrome Native Messaging公式仕様](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)に準拠しています。Windows実機での導入・Credential Manager保存・要約通信は未検証であり、現段階では開発者向け手順です。
 
@@ -166,11 +167,11 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 | 音量ホイール感度 | 2倍 | 0.25〜4倍。機種ごとのホイール入力差を補正 |
 | 動画を上部に固定 | オン | デスクトップのみ。横幅と動画の縦横比に応じ、検索バーを除く画面全体まで拡大。コメントは残りの領域でスクロール（領域がなくなる場合あり） |
 | 要約プロンプト | 既定文を表示 | GUI 上で既定文を直接微調整可能 |
-| AIプロバイダー | `gemini` | Local Companionが公開するプロバイダーから選択 |
-| モデル | `gemini-3.5-flash-lite` | 保存済みAPIキーで`generateContent`対応モデルを取得し、プルダウンから選択 |
+| AIプロバイダー | `gemini` | `gemini`（Google Gemini）または`claude`（Anthropic Claude）。APIキーはプロバイダーごとに保存 |
+| モデル | `gemini-3.5-flash-lite`／`claude-haiku-5-5` | 保存済みAPIキーでモデル一覧を取得し、プルダウンから選択。Geminiは`generateContent`対応、Claudeは構造化出力（JSON Schema）対応のモデルだけを表示。プロバイダーを切り替えても、それぞれ最後に保存したモデルを復元 |
 | キャッシュ | オン | 字幕・タイトル・設定を含むキーで24時間保存 |
 
-圧縮率5倍は、時刻タグと空白を除いた字幕本文に対し、要約本文をおおむね1/5にする指定です。Gemini の出力は確率的ですが、目標値の±10%を必須範囲として強く指示します。短い動画は構造を保つため最低300文字、極端な長文を避けるため最大20,000文字に調整します。
+圧縮率5倍は、時刻タグと空白を除いた字幕本文に対し、要約本文をおおむね1/5にする指定です。AIの出力は確率的ですが、目標値の±10%を必須範囲として強く指示します。短い動画は構造を保つため最低300文字、極端な長文を避けるため最大20,000文字に調整します。
 
 動画横の操作は `ロゴ＋YouYakuTube → 速度＋ → 速度− → X倍 → 音量＋ → 音量− → 音量Y% → 動画固定` の順です。ブランド部分には青いボタン背景を設けず、YouTubeの明暗テーマになじむ文字色を使います。ここで変えた速度はその動画で使用し、次の動画には設定画面の既定速度を適用します。速度・音量操作では再生開始やシークは行いません。広告中は操作を停止し、本編へ戻った際に速度を再適用します。YouTube内部APIが受理する0.25〜2倍では標準設定と同期し、その範囲外では動画要素へ直接適用します。
 
@@ -188,6 +189,13 @@ v1.0.2以降、通常表示から動画固定をオンにすると、YouTube自�
 - API キーを Web ページ、`browser.storage.local`、要約結果、ログへ出しません。
 - 選択したAI APIへ送る動画内容は、YouTubeページから取得した字幕テキストです。
 - Chrome Companionはlocalhostポートを開かず、Chromeとの標準入出力だけを使います。
+
+### Claude（Anthropic）の使い方
+
+1. [Claude Console](https://platform.claude.com) でAPIキーを発行します（従量課金。Claude.ai の Pro／Max 契約とは別です）。
+2. 設定画面の「モデル」で AIプロバイダーを `Anthropic Claude` にし、「API認証情報」にキーを入れて保存します。キーは Gemini とは別の項目として Keychain／Credential Manager に保存されます。
+3. 「モデル一覧を更新」で利用できるモデルを選び、「設定を保存」を押します。既定は最も安価な `claude-haiku-5-5` です。
+4. 要約は Messages API（`/v1/messages`）の構造化出力で JSON を受け取ります。出力上限は 32,000 トークンです。429（レート制限）は `retry-after` を待ってから「再生成」で再試行してください。月の利用上限（spend cap）に達した場合の429には待機秒数がありません。
 - ログは認証情報らしいフィールドを除外し、最大サイズを超えると古い行を削ります。
 
 ## 開発時の確認

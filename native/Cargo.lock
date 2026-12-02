@@ -2269,18 +2269,19 @@ dependencies = [
 
 [[package]]
 name = "youyaku-companion"
-version = "2.0.14"
+version = "2.0.15"
 dependencies = [
  "serde_json",
  "youyaku-core",
  "youyaku-protocol",
+ "youyaku-provider-claude",
  "youyaku-provider-gemini",
  "youyaku-secrets",
 ]
 
 [[package]]
 name = "youyaku-core"
-version = "2.0.14"
+version = "2.0.15"
 dependencies = [
  "serde",
  "thiserror",
@@ -2288,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-protocol"
-version = "2.0.14"
+version = "2.0.15"
 dependencies = [
  "serde",
  "serde_json",
@@ -2296,8 +2297,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "youyaku-provider-claude"
+version = "2.0.15"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "youyaku-core",
+]
+
+[[package]]
 name = "youyaku-provider-gemini"
-version = "2.0.14"
+version = "2.0.15"
 dependencies = [
  "reqwest",
  "serde",
@@ -2307,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-secrets"
-version = "2.0.14"
+version = "2.0.15"
 dependencies = [
  "keyring",
  "thiserror",

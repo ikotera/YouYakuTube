@@ -6,7 +6,7 @@
 // 現行の要約経路は次の1本だけに限定している。
 //   1. content.js が YouTube の文字起こし DOM を完全に取得する
 //   2. background.js がキャッシュと同時実行の重複を処理する
-//   3. native 側が Keychain の API キーで Gemini generateContent を呼ぶ
+//   3. native 側が Keychain の API キーで選択中の AI（Gemini／Claude）を呼ぶ
 //
 // timedtext、InnerTube、YouTube URL の動画解析は、空レスポンス・403・429を
 // 引き起こしていたため通常経路から完全に削除した。
@@ -17,7 +17,7 @@
 // 標準に近い`browser`へ統一し、プラットフォーム差をこの1行で吸収する。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const BACKGROUND_BUILD = "bg-20260912-live-player-validation";
+const BACKGROUND_BUILD = "bg-20261202-claude-provider";
 const CHROME_NATIVE_HOST = "com.youyakutube.companion";
 const CACHE_SCHEMA_VERSION = "caption-v5";
 const LOG_KEY = "youyaku:logs";
@@ -50,7 +50,7 @@ const DEFAULT_INSTRUCTION = [
     "結語は、動画タイトルが示す問いまたはテーマに対する動画の答えを、日本語の1文だけで直接記述してください。",
 ].join("\n");
 
-// 同じ要約を同時に要求された場合は1回の Gemini 呼び出しへまとめる。
+// 同じ要約を同時に要求された場合は1回の AI API 呼び出しへまとめる。
 const inFlight = new Map();
 
 // Safari のメッセージ応答時間を超える処理はジョブ化し、content.js がpollする。
@@ -563,6 +563,9 @@ async function summarize(request) {
         if (!response || typeof response !== "object") {
             response = { ok: false, errorKind: "native", error: "native returned no response" };
         }
+        // エラー表示でプロバイダー名を出すため、ネイティブ応答に無ければ設定値で補う。
+        if (!response.provider) response.provider = cfg.aiProvider;
+        if (!response.model) response.model = cfg.aiModel;
         response.backgroundBuild = BACKGROUND_BUILD;
         response.captionStatus = {
             ok: true,

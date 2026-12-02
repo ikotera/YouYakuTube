@@ -9,5 +9,6 @@ license.workspace = true
 serde_json.workspace = true
 youyaku-core = { path = "../../crates/youyaku-core" }
 youyaku-protocol = { path = "../../crates/youyaku-protocol" }
+youyaku-provider-claude = { path = "../../crates/youyaku-provider-claude" }
 youyaku-provider-gemini = { path = "../../crates/youyaku-provider-gemini" }
 youyaku-secrets = { path = "../../crates/youyaku-secrets" }

@@ -8,6 +8,7 @@ use std::io::{self, Read, Write};
 use serde_json::{Value, json};
 use youyaku_core::{ProviderError, ProviderRegistry, SummaryRequest};
 use youyaku_protocol::{DEFAULT_PROVIDER, HostRequest, PROTOCOL_VERSION, ProviderList};
+use youyaku_provider_claude::ClaudeProvider;
 use youyaku_provider_gemini::GeminiProvider;
 use youyaku_secrets::{OsSecretStore, SecretStore};
 
@@ -59,6 +60,7 @@ fn main() {
 fn create_registry() -> Result<ProviderRegistry, ProviderError> {
     let mut registry = ProviderRegistry::default();
     registry.register(GeminiProvider::new()?);
+    registry.register(ClaudeProvider::new()?);
     Ok(registry)
 }
 
@@ -269,9 +271,49 @@ mod tests {
     }
 
     #[test]
-    fn self_test_registry_lists_gemini() {
+    fn self_test_registry_lists_gemini_and_claude() {
         let registry = create_registry().unwrap();
-        assert_eq!(registry.descriptors()[0].id, "gemini");
+        let ids: Vec<_> = registry
+            .descriptors()
+            .into_iter()
+            .map(|descriptor| descriptor.id)
+            .collect();
+        assert!(ids.contains(&"gemini".to_string()));
+        assert!(ids.contains(&"claude".to_string()));
+    }
+
+    #[test]
+    fn credentials_are_stored_per_provider() {
+        let registry = create_registry().unwrap();
+        let secrets = MemorySecrets::default();
+        let set = handle_request(
+            HostRequest::SetCredential {
+                provider: Some("claude".into()),
+                api_key: "not-a-real-claude-key".into(),
+                request_id: None,
+            },
+            &registry,
+            &secrets,
+        );
+        assert_eq!(set["ok"], true);
+        let gemini = handle_request(
+            HostRequest::GetStatus {
+                provider: Some("gemini".into()),
+                request_id: None,
+            },
+            &registry,
+            &secrets,
+        );
+        assert_eq!(gemini["hasCredential"], false);
+        let claude = handle_request(
+            HostRequest::GetStatus {
+                provider: Some("claude".into()),
+                request_id: None,
+            },
+            &registry,
+            &secrets,
+        );
+        assert_eq!(claude["hasCredential"], true);
     }
 
     #[test]

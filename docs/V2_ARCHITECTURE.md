@@ -32,7 +32,7 @@ flowchart LR
     E --> H["Provider Adapter"]
     F --> H
     H --> I["Gemini"]
-    H -.-> J["将来の別API"]
+    H --> J["Claude（v2.0.15〜）"]
 ```
 
 ### WebExtension
@@ -49,6 +49,7 @@ flowchart LR
 | `youyaku-core` | 要約要求・応答、統一エラー、`AiProvider` trait、登録表 |
 | `youyaku-protocol` | WebExtensionとのJSON要求とプロトコル版 |
 | `youyaku-provider-gemini` | Gemini REST API、JSON解析、HTTPエラー分類 |
+| `youyaku-provider-claude` | Claude Messages API（構造化出力）、モデル一覧、HTTPエラー分類（v2.0.15で追加） |
 | `youyaku-secrets` | Keychain／Credential Managerの共通抽象化 |
 | `youyaku-companion` | Chrome Native Messagingのフレーム処理と要求振り分け |
 

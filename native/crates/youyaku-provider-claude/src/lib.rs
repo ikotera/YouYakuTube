@@ -1,0 +1,468 @@
+//! Anthropic Claude API（Messages API）用プロバイダー。
+//!
+//! Claude固有のURL、ヘッダー、JSON形式、HTTPエラー解釈をこのcrateだけに閉じ込める。
+//! 仕様は 2026-12-02 時点の公式ドキュメント（platform.claude.com/docs）で確認した。
+
+use std::time::Duration;
+
+use reqwest::{StatusCode, blocking::Client};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use youyaku_core::{
+    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, SummaryRequest, SummaryResponse,
+};
+
+const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
+const DEFAULT_MODEL: &str = "claude-haiku-5-5";
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// 要約本文は最大20,000文字（background.jsのMAX_SUMMARY_CHARACTERS）。
+/// 日本語は概ね1文字1トークン前後のため、JSONの記号と思考分を含めても収まる上限にする。
+/// 現行のClaudeモデルの同期出力上限（64K〜128K）より小さい。
+const MAX_OUTPUT_TOKENS: u32 = 32_000;
+
+pub struct ClaudeProvider {
+    client: Client,
+    endpoint: String,
+}
+
+impl ClaudeProvider {
+    pub fn new() -> Result<Self, ProviderError> {
+        let client = Client::builder()
+            // 長い字幕の要約は数分かかることがある。background.jsの期限（450秒）より短くする。
+            .timeout(Duration::from_secs(300))
+            .build()
+            .map_err(|error| ProviderError::Network(error.to_string()))?;
+        Ok(Self {
+            client,
+            endpoint: DEFAULT_ENDPOINT.into(),
+        })
+    }
+
+    #[cfg(test)]
+    fn with_endpoint(endpoint: &str) -> Result<Self, ProviderError> {
+        let mut provider = Self::new()?;
+        provider.endpoint = endpoint.trim_end_matches('/').into();
+        Ok(provider)
+    }
+
+    fn validate_request(request: &SummaryRequest) -> Result<(), ProviderError> {
+        if !is_safe_model_id(&request.model) {
+            return Err(ProviderError::InvalidRequest(
+                "モデル名に使用できない文字があります".into(),
+            ));
+        }
+        if request.prompt.trim().is_empty() {
+            return Err(ProviderError::InvalidRequest("プロンプトが空です".into()));
+        }
+        if request.transcript.trim().is_empty() {
+            return Err(ProviderError::InvalidRequest("字幕が空です".into()));
+        }
+        Ok(())
+    }
+
+    fn request_body(request: &SummaryRequest) -> Value {
+        json!({
+            "model": request.model,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "messages": [{
+                "role": "user",
+                "content": format!("{}\n\n## 字幕\n{}", request.prompt, request.transcript),
+            }],
+            // 表示側はsummary/key_points/conclusionをJSONとして読むため、
+            // 構造化出力でコードフェンスや前置きの混入を防ぐ。
+            "output_config": { "format": { "type": "json_schema", "schema": summary_schema() } },
+        })
+    }
+
+    fn parse_response(body: &str) -> Result<String, ProviderError> {
+        let response: ClaudeResponse = serde_json::from_str(body)
+            .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
+        match response.stop_reason.as_deref() {
+            Some("max_tokens") => {
+                return Err(ProviderError::InvalidResponse(
+                    "出力が上限（max_tokens）で途切れました。圧縮率を上げて再試行してください".into(),
+                ));
+            }
+            Some("refusal") => {
+                return Err(ProviderError::Remote(
+                    "Claudeが安全上の理由で応答を拒否しました".into(),
+                ));
+            }
+            _ => {}
+        }
+        let text = response
+            .content
+            .into_iter()
+            .filter(|block| block.kind == "text")
+            .filter_map(|block| block.text)
+            .collect::<Vec<_>>()
+            .join("");
+        if text.trim().is_empty() {
+            return Err(ProviderError::InvalidResponse(
+                "応答にテキストがありません".into(),
+            ));
+        }
+        Ok(text)
+    }
+
+    fn get(&self, url: reqwest::Url, credential: &str) -> Result<String, ProviderError> {
+        let response = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(12))
+            .header("x-api-key", credential)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .send()
+            .map_err(|error| ProviderError::Network(error.to_string()))?;
+        read_body(response)
+    }
+}
+
+impl AiProvider for ClaudeProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: "claude".into(),
+            display_name: "Anthropic Claude".into(),
+            default_model: DEFAULT_MODEL.into(),
+            credential_label: "Claude APIキー".into(),
+        }
+    }
+
+    fn list_models(&self, credential: &str) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        if credential.trim().is_empty() {
+            return Err(ProviderError::Authentication("APIキーが空です".into()));
+        }
+        let mut models: Vec<ModelDescriptor> = Vec::new();
+        let mut after_id: Option<String> = None;
+        // /v1/modelsはafter_idで続きを返す。新しいモデルから順に並ぶため順序は保つ。
+        for _ in 0..10 {
+            let mut url = reqwest::Url::parse(&format!("{}/v1/models", self.endpoint))
+                .map_err(|error| ProviderError::InvalidRequest(error.to_string()))?;
+            {
+                let mut query = url.query_pairs_mut();
+                query.append_pair("limit", "1000");
+                if let Some(id) = after_id.as_deref() {
+                    query.append_pair("after_id", id);
+                }
+            }
+            let body = self.get(url, credential)?;
+            let page: ClaudeModelList = serde_json::from_str(&body)
+                .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
+            for model in page.data.into_iter().filter_map(ClaudeModel::for_summary) {
+                if !models.iter().any(|existing| existing.id == model.id) {
+                    models.push(model);
+                }
+            }
+            after_id = page.last_id.filter(|id| page.has_more && !id.is_empty());
+            if after_id.is_none() {
+                return Ok(models);
+            }
+        }
+        Err(ProviderError::InvalidResponse(
+            "モデル一覧のページ数が上限を超えました".into(),
+        ))
+    }
+
+    fn summarize(
+        &self,
+        request: &SummaryRequest,
+        credential: &str,
+    ) -> Result<SummaryResponse, ProviderError> {
+        Self::validate_request(request)?;
+        if credential.trim().is_empty() {
+            return Err(ProviderError::Authentication("APIキーが空です".into()));
+        }
+        let response = self
+            .client
+            .post(format!("{}/v1/messages", self.endpoint))
+            .header("x-api-key", credential)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .json(&Self::request_body(request))
+            .send()
+            .map_err(|error| ProviderError::Network(error.to_string()))?;
+        let body = read_body(response)?;
+        Ok(SummaryResponse {
+            text: Self::parse_response(&body)?,
+        })
+    }
+}
+
+/// background.jsのbuildPromptが指示するJSON構造と同じ形。変更するときは両方を揃える。
+fn summary_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "summary": { "type": "string" },
+            "key_points": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "timestamp": { "type": "string" },
+                        "point": { "type": "string" },
+                    },
+                    "required": ["timestamp", "point"],
+                    "additionalProperties": false,
+                },
+            },
+            "conclusion": { "type": "string" },
+            "source_mode": { "type": "string" },
+        },
+        "required": ["summary", "key_points", "conclusion", "source_mode"],
+        "additionalProperties": false,
+    })
+}
+
+fn is_safe_model_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn read_body(response: reqwest::blocking::Response) -> Result<String, ProviderError> {
+    let status = response.status();
+    let body = response
+        .text()
+        .map_err(|error| ProviderError::Network(error.to_string()))?;
+    if status.is_success() {
+        return Ok(body);
+    }
+    let message =
+        parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+    Err(classify_status(status, message))
+}
+
+fn classify_status(status: StatusCode, message: String) -> ProviderError {
+    match status.as_u16() {
+        401 | 403 => ProviderError::Authentication(message),
+        429 => ProviderError::RateLimit(message),
+        // 529はAPI全体の過負荷。利用者側の問題ではないため再試行を促す文言にする。
+        529 => ProviderError::Remote(format!("Claude APIが混雑しています: {message}")),
+        _ => ProviderError::Remote(message),
+    }
+}
+
+fn parse_error_message(body: &str) -> Option<String> {
+    let response: ClaudeErrorEnvelope = serde_json::from_str(body).ok()?;
+    response.error.map(|error| error.message)
+}
+
+#[derive(Deserialize)]
+struct ClaudeResponse {
+    #[serde(default)]
+    content: Vec<ClaudeContentBlock>,
+    stop_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ClaudeContentBlock {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ClaudeErrorEnvelope {
+    error: Option<ClaudeErrorBody>,
+}
+
+#[derive(Deserialize)]
+struct ClaudeErrorBody {
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct ClaudeModelList {
+    #[serde(default)]
+    data: Vec<ClaudeModel>,
+    #[serde(default)]
+    has_more: bool,
+    last_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ClaudeModel {
+    id: String,
+    display_name: Option<String>,
+    lifecycle: Option<String>,
+    capabilities: Option<Value>,
+}
+
+impl ClaudeModel {
+    fn for_summary(self) -> Option<ModelDescriptor> {
+        // 要約は構造化出力（JSON Schema）を使うため、能力情報があり非対応と分かる
+        // モデルは除外する。能力情報が無い旧形式の応答では除外しない。
+        let structured = self
+            .capabilities
+            .as_ref()
+            .and_then(|capabilities| capabilities.get("structured_outputs"))
+            .and_then(|support| support.get("supported"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        if !self.id.starts_with("claude-")
+            || !is_safe_model_id(&self.id)
+            || self.lifecycle.as_deref() == Some("retired")
+            || !structured
+        {
+            return None;
+        }
+        Some(ModelDescriptor {
+            display_name: self
+                .display_name
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| self.id.clone()),
+            id: self.id,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(model: &str) -> SummaryRequest {
+        SummaryRequest {
+            model: model.into(),
+            prompt: "prompt".into(),
+            transcript: "[0:01] 字幕".into(),
+        }
+    }
+
+    #[test]
+    fn descriptor_exposes_provider_defaults() {
+        let provider = ClaudeProvider::with_endpoint("https://example.invalid/").unwrap();
+        let descriptor = provider.descriptor();
+        assert_eq!(descriptor.id, "claude");
+        assert_eq!(descriptor.default_model, DEFAULT_MODEL);
+    }
+
+    #[test]
+    fn request_body_uses_structured_output_and_transcript() {
+        let body = ClaudeProvider::request_body(&request("claude-haiku-5-5"));
+        assert_eq!(body["model"], "claude-haiku-5-5");
+        assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
+        assert_eq!(body["output_config"]["format"]["type"], "json_schema");
+        let schema = &body["output_config"]["format"]["schema"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(
+            schema["properties"]["key_points"]["items"]["additionalProperties"],
+            false
+        );
+        assert!(
+            body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("[0:01] 字幕")
+        );
+    }
+
+    #[test]
+    fn parses_text_blocks_and_skips_thinking() {
+        let body = r#"{"content":[{"type":"thinking","thinking":"..."},{"type":"text","text":"{\"summary\":"},{"type":"text","text":"\"x\"}"}],"stop_reason":"end_turn"}"#;
+        assert_eq!(
+            ClaudeProvider::parse_response(body).unwrap(),
+            r#"{"summary":"x"}"#
+        );
+    }
+
+    #[test]
+    fn truncated_and_refused_responses_are_errors() {
+        let truncated = r#"{"content":[{"type":"text","text":"{"}],"stop_reason":"max_tokens"}"#;
+        assert!(matches!(
+            ClaudeProvider::parse_response(truncated),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+        let refused = r#"{"content":[],"stop_reason":"refusal"}"#;
+        assert!(matches!(
+            ClaudeProvider::parse_response(refused),
+            Err(ProviderError::Remote(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_model_path_injection() {
+        assert!(matches!(
+            ClaudeProvider::validate_request(&request("../v1/other")),
+            Err(ProviderError::InvalidRequest(_))
+        ));
+    }
+
+    #[test]
+    fn classifies_http_errors() {
+        let body = r#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#;
+        let message = parse_error_message(body).unwrap();
+        assert_eq!(message, "slow down");
+        assert_eq!(
+            classify_status(StatusCode::TOO_MANY_REQUESTS, message).kind(),
+            "rate-limit"
+        );
+        assert_eq!(
+            classify_status(StatusCode::UNAUTHORIZED, "bad".into()).kind(),
+            "authentication"
+        );
+        assert_eq!(
+            classify_status(StatusCode::from_u16(529).unwrap(), "busy".into()).kind(),
+            "provider"
+        );
+    }
+
+    #[test]
+    fn list_filters_retired_and_unstructured_models() {
+        let page: ClaudeModelList = serde_json::from_str(r#"{
+          "data": [
+            {"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","lifecycle":"active",
+             "capabilities":{"structured_outputs":{"supported":true}}},
+            {"type":"model","id":"claude-old-1","display_name":"Old","lifecycle":"retired"},
+            {"type":"model","id":"claude-plain-1","display_name":"Plain",
+             "capabilities":{"structured_outputs":{"supported":false}}},
+            {"type":"model","id":"claude-legacy","display_name":""}
+          ],
+          "has_more": true, "first_id": "claude-haiku-5-5", "last_id": "claude-legacy"
+        }"#).unwrap();
+        assert!(page.has_more);
+        assert_eq!(page.last_id.as_deref(), Some("claude-legacy"));
+        let selected: Vec<_> = page
+            .data
+            .into_iter()
+            .filter_map(ClaudeModel::for_summary)
+            .collect();
+        assert_eq!(
+            selected,
+            vec![
+                ModelDescriptor {
+                    id: "claude-haiku-5-5".into(),
+                    display_name: "Claude Haiku 5.5".into(),
+                },
+                ModelDescriptor {
+                    id: "claude-legacy".into(),
+                    display_name: "claude-legacy".into(),
+                },
+            ]
+        );
+    }
+
+    /// 実APIでの確認用。利用枠を消費するため既定では実行しない。
+    /// `YOUYAKU_CLAUDE_API_KEY=... cargo test --manifest-path native/Cargo.toml
+    ///  -p youyaku-provider-claude -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_list_and_summarize() {
+        let key = std::env::var("YOUYAKU_CLAUDE_API_KEY").expect("YOUYAKU_CLAUDE_API_KEY");
+        let provider = ClaudeProvider::new().unwrap();
+        let models = provider.list_models(&key).unwrap();
+        assert!(!models.is_empty());
+        let response = provider
+            .summarize(
+                &SummaryRequest {
+                    model: DEFAULT_MODEL.into(),
+                    prompt: "字幕を日本語で要約し、指定のJSONだけを返してください。".into(),
+                    transcript: "[0:00] 今日はRustの所有権について説明します。\n[0:30] 値には所有者が一人だけいます。".into(),
+                },
+                &key,
+            )
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&response.text).unwrap();
+        assert!(parsed["summary"].is_string());
+    }
+}

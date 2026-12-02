@@ -100,6 +100,23 @@ try {
     })`);
     assert.equal(providers.ok, true, JSON.stringify(providers));
     assert.ok(providers.providers.some((provider) => provider.id === "gemini"));
+    assert.ok(providers.providers.some((provider) => provider.id === "claude"));
+
+    // 設定画面でClaudeへ切り替えると、Companionが返す既定モデルと認証情報ラベルへ
+    // 入れ替わることを確認する。保存はしないため、ユーザー設定とAPIキーは変えない。
+    const switched = evaluate(`new Promise((resolve) => {
+        const select = document.querySelector('#provider');
+        select.value = 'claude';
+        select.dispatchEvent(new Event('change'));
+        setTimeout(() => resolve({
+            options: [...select.options].map((option) => option.value),
+            model: document.querySelector('#model').value,
+            placeholder: document.querySelector('#api-key').placeholder,
+        }), 300);
+    })`);
+    assert.ok(switched.options.includes("gemini") && switched.options.includes("claude"), JSON.stringify(switched));
+    assert.equal(switched.model, "claude-haiku-5-5", JSON.stringify(switched));
+    assert.equal(switched.placeholder, "Claude APIキー", JSON.stringify(switched));
 
     // OSの秘密情報保管庫はChromeプロファイルから独立している。既存APIキーで
     // 実通信しないよう、未知のプロバイダーを渡して新メッセージの解釈だけを確認する。

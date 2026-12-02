@@ -6,7 +6,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "popup-20260912-live-player-validation";
+const DEV_BUILD = "popup-20261202-claude-provider";
 const CHROME_NATIVE_HOST = "com.youyakutube.companion";
 const FALLBACK_DEFAULT_PROMPT = [
     "あなたは動画要約アシスタントです。YouTube の字幕テキストを唯一の内容根拠として、日本語で具体的に要約してください。",
@@ -34,8 +34,15 @@ const DEFAULTS = {
 
 const $ = (id) => document.getElementById(id);
 let debugDataLoaded = false;
-let providerDescriptors = [];
+// ネイティブ側が応答しない間も、プロバイダー切替で既定モデルへ入れ替えられるようにする。
+// 接続後はネイティブの`listProviders`応答で置き換える。
+let providerDescriptors = [
+    { id: "gemini", displayName: "Google Gemini", defaultModel: "gemini-3.5-flash-lite", credentialLabel: "Gemini APIキー" },
+    { id: "claude", displayName: "Anthropic Claude", defaultModel: "claude-haiku-5-5", credentialLabel: "Claude APIキー" },
+];
 let modelRequestSerial = 0;
+// プロバイダーを切り替えても、それぞれで最後に保存したモデルを復元する。
+let modelByProvider = {};
 let promptDefaults = {
     defaultPrompt: FALLBACK_DEFAULT_PROMPT,
     defaultCompressionRatio: 5,
@@ -128,8 +135,10 @@ async function loadModels() {
             : `モデル一覧を確認できません。現在の設定は未照会です。${response && response.error ? response.error : ""}`, "warn");
         return;
     }
+    // モデル名の接頭辞はプロバイダーごとに異なる（gemini-／claude-）。
+    // 絞り込みはネイティブ側で済ませ、ここではURLへ入れても安全な文字かだけを確かめる。
     const models = response.models.filter((model) => model &&
-        typeof model.id === "string" && /^gemini-[A-Za-z0-9._-]+$/.test(model.id));
+        typeof model.id === "string" && /^[A-Za-z0-9._-]+$/.test(model.id));
     if (!models.length) {
         setStatus($("model-status"), "要約用モデルが一覧にありません。APIキーの権限を確認してください。", "warn");
         return;
@@ -171,7 +180,7 @@ async function loadSettings() {
         // background 再起動中でも設定画面を使えるよう、同内容のフォールバックを使う。
     }
     // 非機密設定は WebExtension 共通の storage.local へ保存する。
-    const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel"]);
+    const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel", "aiModelByProvider"]);
     const cfg = { ...DEFAULTS, ...stored };
     if (!stored.aiModel && stored.geminiModel) cfg.aiModel = stored.geminiModel;
     const migrateOldDefault = cfg.aiModel === "gemini-3.1-flash-lite";
@@ -181,6 +190,9 @@ async function loadSettings() {
         await browser.storage.local.set({ aiProvider: cfg.aiProvider, aiModel: cfg.aiModel });
         if (stored.geminiModel) await browser.storage.local.remove("geminiModel");
     }
+    modelByProvider = stored.aiModelByProvider && typeof stored.aiModelByProvider === "object"
+        ? { ...stored.aiModelByProvider } : {};
+    if (!modelByProvider[cfg.aiProvider]) modelByProvider[cfg.aiProvider] = cfg.aiModel;
     $("provider").value = cfg.aiProvider;
     showUnverifiedModel(cfg.aiModel);
     $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
@@ -247,9 +259,11 @@ async function saveSettings() {
     const volumeWheelSensitivity = normalizedWheelSensitivity($("volume-wheel-sensitivity").value, 2);
     $("playback-wheel-sensitivity").value = String(playbackWheelSensitivity);
     $("volume-wheel-sensitivity").value = String(volumeWheelSensitivity);
+    modelByProvider[provider] = model;
     const settings = {
         aiProvider: provider,
         aiModel: model,
+        aiModelByProvider: { ...modelByProvider },
         customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
         compressionRatio,
         cacheEnabled: $("cache-enabled").checked,
@@ -343,8 +357,10 @@ async function init() {
 
     $("debug-mode").addEventListener("change", (event) => applyDebugMode(event.target.checked));
     $("provider").addEventListener("change", async () => {
-        const provider = providerDescriptors.find((item) => item.id === $("provider").value);
-        if (provider) showUnverifiedModel(provider.defaultModel || DEFAULTS.aiModel);
+        const providerId = $("provider").value;
+        const provider = providerDescriptors.find((item) => item.id === providerId);
+        const remembered = modelByProvider[providerId];
+        if (remembered || provider) showUnverifiedModel(remembered || provider.defaultModel || DEFAULTS.aiModel);
         updateProviderFields();
         void refreshKeyStatus();
         void loadModels();

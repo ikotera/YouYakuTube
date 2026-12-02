@@ -4,7 +4,7 @@
         "description": "The display name for the extension."
     },
     "extension_description": {
-        "message": "Summarizes YouTube videos from their transcript with Gemini.",
+        "message": "Summarizes YouTube videos from their transcript with Gemini or Claude.",
         "description": "Description of what the extension does."
     }
 }

@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.14</p>
+            <p id="version-note" class="version-note">v2.0.15</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -69,7 +69,7 @@
             <div class="row">
                 <button id="reset-prompt">既定に戻す</button>
             </div>
-            <p class="muted">この文面に動画タイトル、字幕文字数、圧縮率から求めた目標文字数、JSON出力形式を自動的に追加して Gemini へ送信します。</p>
+            <p class="muted">この文面に動画タイトル、字幕文字数、圧縮率から求めた目標文字数、JSON出力形式を自動的に追加して、選択したAIプロバイダーへ送信します。</p>
         </section>
 
         <section>
@@ -77,6 +77,7 @@
             <label for="provider">AIプロバイダー</label>
             <select id="provider">
                 <option value="gemini">Google Gemini</option>
+                <option value="claude">Anthropic Claude</option>
             </select>
             <label for="model">モデル名</label>
             <select id="model">
@@ -84,7 +85,7 @@
             </select>
             <div class="row"><button id="refresh-models" type="button">モデル一覧を更新</button></div>
             <p id="model-status" class="muted" role="status">保存済みAPIキーで利用候補を確認します。</p>
-            <p class="muted">一覧はAPIが「テキスト生成に対応」と返した候補です。無料枠・残りの利用枠・JSON出力の成功までは保証しません。</p>
+            <p class="muted">一覧はAPIが要約に使えると返した候補です（Geminiはテキスト生成、Claudeは構造化出力に対応するモデル）。無料枠・残りの利用枠・JSON出力の成功までは保証しません。</p>
         </section>
 
         <section>

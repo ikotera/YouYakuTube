@@ -2,6 +2,12 @@
 
 最終更新: 2026-09-30
 
+## Claudeプロバイダーの実通信とSafari確認（v2.0.15）
+
+- Gemini に加えて Anthropic Claude（Messages API、構造化出力）を選べるようにした。Rust 単体試験、Companion の実行ファイル試験、Chrome＋Companion の結合試験（プロバイダー一覧に `claude` が出ること）、macOS／iOS Simulator 向け Xcode ビルドは通過。
+- 実 API キーでの通信（モデル一覧・要約）は未実施。`YOUYAKU_CLAUDE_API_KEY=... cargo test --manifest-path native/Cargo.toml -p youyaku-provider-claude -- --ignored --nocapture` で Rust 側を、設定画面からのキー保存→モデル一覧→要約で Chrome／Safari を確認する。
+- Safari 実機では、Claude のキーが Gemini とは別の Keychain 項目（`com.youyakutube.claude`）に保存され、Gemini の既存キーが残ること、プロバイダーを切り替えるとモデルの選択が復元されることを確認する。
+
 ## 再生情報オーバーレイのSafari確認（v2.0.14）
 
 - 速度・音量の変更値を動画中央へ一時表示する。Safari実機でボタン・ホイール・YouTube標準操作、通常表示・動画固定・全画面での配置と消去を確認する。

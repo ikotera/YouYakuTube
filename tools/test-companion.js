@@ -51,7 +51,9 @@ async function main() {
     assert.equal(responses.length, 2);
     assert.equal(responses[0].ok, true);
     assert.equal(responses[0].requestId, "ping-1");
-    assert.equal(responses[1].providers[0].id, "gemini");
+    const providerIds = responses[1].providers.map((provider) => provider.id);
+    assert.ok(providerIds.includes("gemini"), providerIds.join(","));
+    assert.ok(providerIds.includes("claude"), providerIds.join(","));
     assert.equal(responses[1].requestId, "providers-1");
     console.log("companion native messaging: ping and provider discovery passed");
 }

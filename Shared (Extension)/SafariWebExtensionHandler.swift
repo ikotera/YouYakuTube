@@ -2,8 +2,8 @@
 //  SafariWebExtensionHandler.swift
 //  Shared (Extension)
 //
-//  拡張のネイティブ側。API キーを Keychain に保管し、Gemini への要約リクエストを
-//  ネイティブから実行する。API キーは JS 側へ返さない。
+//  拡張のネイティブ側。API キーをプロバイダー別に Keychain へ保管し、Gemini／Claude への
+//  要約リクエストをネイティブから実行する。API キーは JS 側へ返さない。
 //
 
 import Foundation
@@ -11,24 +11,55 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20260912-custom-speed-fallback"
+private let nativeBuild = "native-20261202-claude-provider"
 private let defaultAIProvider = "gemini"
 private let defaultGeminiModel = "gemini-3.5-flash-lite"
+private let claudeProvider = "claude"
+private let defaultClaudeModel = "claude-haiku-5-5"
+private let anthropicVersion = "2023-06-01"
 
-/// v2ではメッセージにプロバイダーIDを含める。現行のSwift実装はGeminiだけを
-/// 登録し、未指定のv1要求はGeminiとして扱う。別APIは同じ境界へ追加できる。
+/// 設定画面へ返すプロバイダー一覧。Rust Companionの`listProviders`と同じ形。
+private let providerDescriptors: [[String: String]] = [
+    [
+        "id": claudeProvider,
+        "displayName": "Anthropic Claude",
+        "defaultModel": defaultClaudeModel,
+        "credentialLabel": "Claude APIキー",
+    ],
+    [
+        "id": defaultAIProvider,
+        "displayName": "Google Gemini",
+        "defaultModel": defaultGeminiModel,
+        "credentialLabel": "Gemini APIキー",
+    ],
+]
+
+/// v2ではメッセージにプロバイダーIDを含める。未指定のv1要求はGeminiとして扱う。
 private func requestedProvider(_ message: [String: Any]) -> String {
     let value = (message["provider"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return value.isEmpty ? defaultAIProvider : value
 }
 
+private func isSupportedProvider(_ provider: String) -> Bool {
+    provider == defaultAIProvider || provider == claudeProvider
+}
+
+private func isSafeModelId(_ model: String) -> Bool {
+    model.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil
+}
+
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
 
 enum KeychainStore {
-    private static let service = "com.youyakutube.gemini"
     private static let account = "apiKey"
 
-    static func saveApiKey(_ key: String) -> OSStatus {
+    /// Geminiはv1から使っている保存先を維持し、既存の利用者のキーを引き継ぐ。
+    private static func service(for provider: String) -> String {
+        provider == defaultAIProvider ? "com.youyakutube.gemini" : "com.youyakutube.\(provider)"
+    }
+
+    static func saveApiKey(_ key: String, provider: String) -> OSStatus {
+        let service = service(for: provider)
         let data = Data(key.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -43,7 +74,8 @@ enum KeychainStore {
         return SecItemAdd(attributes as CFDictionary, nil)
     }
 
-    static func loadApiKeyWithStatus() -> (key: String?, status: OSStatus) {
+    static func loadApiKeyWithStatus(provider: String) -> (key: String?, status: OSStatus) {
+        let service = service(for: provider)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -57,11 +89,12 @@ enum KeychainStore {
         return (String(data: data, encoding: .utf8), status)
     }
 
-    static func loadApiKey() -> String? {
-        loadApiKeyWithStatus().key
+    static func loadApiKey(provider: String) -> String? {
+        loadApiKeyWithStatus(provider: provider).key
     }
 
-    static func deleteApiKey() -> OSStatus {
+    static func deleteApiKey(provider: String) -> OSStatus {
+        let service = service(for: provider)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -121,14 +154,24 @@ enum GeminiDailyQuotaStore {
     }
 }
 
-// MARK: - Gemini リクエストゲート
+// MARK: - プロバイダー別リクエストゲート
 
-/// 拡張プロセス全体で Gemini への HTTP 呼び出しを直列化する。
-/// 選択モデルの上限が変わっても過剰送信しにくいよう、初回送信と再試行を
-/// 保守的な5秒間隔（最大12 RPM）へ直列化する。429のRetry-Afterを優先する。
-final class GeminiRequestGate {
-    static let shared = GeminiRequestGate()
-    static let minimumIntervalSeconds: TimeInterval = 5
+/// 拡張プロセス全体で AI API への HTTP 呼び出しをプロバイダーごとに直列化する。
+/// Gemini は選択モデルの上限が変わっても過剰送信しにくいよう、保守的な5秒間隔
+/// （最大12 RPM）にする。Claude は有料枠で上限が高いため2秒間隔にする。
+/// どちらも429のRetry-Afterを優先する。ログのイベント名は接頭辞で区別する。
+final class ProviderRequestGate {
+    static let gemini = ProviderRequestGate(label: "gemini", minimumIntervalSeconds: 5)
+    static let claude = ProviderRequestGate(label: "claude", minimumIntervalSeconds: 2)
+
+    let minimumIntervalSeconds: TimeInterval
+    private let logPrefix: String
+
+    private init(label: String, minimumIntervalSeconds: TimeInterval) {
+        self.logPrefix = label
+        self.minimumIntervalSeconds = minimumIntervalSeconds
+        self.queue = DispatchQueue(label: "com.youyakutube.\(label)-request-gate")
+    }
 
     private struct PendingRequest {
         let queuedAt: Date
@@ -137,7 +180,7 @@ final class GeminiRequestGate {
         let reject: (Int, [String: Any]) -> Void
     }
 
-    private let queue = DispatchQueue(label: "com.youyakutube.gemini-request-gate")
+    private let queue: DispatchQueue
     private var pending: [PendingRequest] = []
     private var logicalRequestRunning = false
     private var lastHTTPStartedAt: Date?
@@ -153,9 +196,9 @@ final class GeminiRequestGate {
                 operation: operation,
                 reject: reject
             ))
-            DebugLogStore.record("gemini-request-enqueued", details: [
+            DebugLogStore.record("\(self.logPrefix)-request-enqueued", details: [
                 "queueDepth": self.pending.count,
-                "minimumIntervalSeconds": Int(Self.minimumIntervalSeconds),
+                "minimumIntervalSeconds": Int(self.minimumIntervalSeconds),
             ])
             self.startNextLogicalRequestIfPossible()
         }
@@ -173,7 +216,7 @@ final class GeminiRequestGate {
                 blockedResponse: [String: Any]? = nil) {
         queue.async {
             if let retryAfter {
-                let cooldown = max(retryAfter, Self.minimumIntervalSeconds)
+                let cooldown = max(retryAfter, self.minimumIntervalSeconds)
                 let candidate = Date().addingTimeInterval(cooldown)
                 if candidate > self.cooldownUntil {
                     self.cooldownUntil = candidate
@@ -189,7 +232,7 @@ final class GeminiRequestGate {
                 }
             }
             self.logicalRequestRunning = false
-            DebugLogStore.record("gemini-request-finished", details: [
+            DebugLogStore.record("\(self.logPrefix)-request-finished", details: [
                 "pendingCount": self.pending.count,
                 "rejectedDailyQuotaCount": rejected.count,
                 "cooldownSeconds": max(0, Int(self.cooldownUntil.timeIntervalSinceNow.rounded(.up))),
@@ -212,18 +255,18 @@ final class GeminiRequestGate {
         let now = Date()
         var earliest = cooldownUntil
         if let lastHTTPStartedAt {
-            let intervalBoundary = lastHTTPStartedAt.addingTimeInterval(Self.minimumIntervalSeconds)
+            let intervalBoundary = lastHTTPStartedAt.addingTimeInterval(minimumIntervalSeconds)
             if intervalBoundary > earliest { earliest = intervalBoundary }
         }
         let delay = max(0, earliest.timeIntervalSince(now))
-        DebugLogStore.record("gemini-http-scheduled", details: [
+        DebugLogStore.record("\(self.logPrefix)-http-scheduled", details: [
             "kind": kind,
             "delayMs": Int(delay * 1000),
-            "minimumIntervalSeconds": Int(Self.minimumIntervalSeconds),
+            "minimumIntervalSeconds": Int(self.minimumIntervalSeconds),
         ])
         queue.asyncAfter(deadline: .now() + delay) {
             self.lastHTTPStartedAt = Date()
-            DebugLogStore.record("gemini-http-dispatched", details: ["kind": kind])
+            DebugLogStore.record("\(self.logPrefix)-http-dispatched", details: ["kind": kind])
             operation()
         }
     }
@@ -337,7 +380,7 @@ struct GeminiClient {
         config.timeoutIntervalForRequest = Self.requestTimeout
         config.timeoutIntervalForResource = Self.requestTimeout
         let session = URLSession(configuration: config)
-        GeminiRequestGate.shared.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
+        ProviderRequestGate.gemini.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
             var result = blockedResponse
             result["queueWaitMs"] = queueWaitMs
             completion(result)
@@ -349,12 +392,12 @@ struct GeminiClient {
                 result["queueWaitMs"] = queueWaitMs
                 let errorKind = result["errorKind"] as? String ?? ""
                 let retryAfter = errorKind == "rate-limit"
-                    ? TimeInterval(result["retryAfter"] as? Int ?? Int(GeminiRequestGate.minimumIntervalSeconds))
+                    ? TimeInterval(result["retryAfter"] as? Int ?? Int(ProviderRequestGate.gemini.minimumIntervalSeconds))
                     : nil
                 if errorKind == "daily-quota" {
-                    GeminiRequestGate.shared.finish(blockedModel: model, blockedResponse: result)
+                    ProviderRequestGate.gemini.finish(blockedModel: model, blockedResponse: result)
                 } else {
-                    GeminiRequestGate.shared.finish(retryAfter: retryAfter)
+                    ProviderRequestGate.gemini.finish(retryAfter: retryAfter)
                 }
                 completion(result)
             }
@@ -428,7 +471,7 @@ struct GeminiClient {
                     resp = GeminiDailyQuotaStore.response(model: model, resetAt: resetAt)
                 } else {
                     let retry = [bodyRetry, headerRetry].compactMap { $0 }.max()
-                        ?? Int(GeminiRequestGate.minimumIntervalSeconds)
+                        ?? Int(ProviderRequestGate.gemini.minimumIntervalSeconds)
                     resp = [
                         "ok": false,
                         "errorKind": "rate-limit",
@@ -463,7 +506,7 @@ struct GeminiClient {
 
     private static func retry(session: URLSession, request: URLRequest, model: String, attempt: Int,
                               completion: @escaping ([String: Any]) -> Void, client: GeminiClient) {
-        GeminiRequestGate.shared.enqueueRetry {
+        ProviderRequestGate.gemini.enqueueRetry {
             client.send(session: session, request: request, model: model, attempt: attempt + 1, completion: completion)
         }
     }
@@ -530,7 +573,7 @@ struct GeminiClient {
         return nil
     }
 
-    private static func retryAfterSeconds(from response: HTTPURLResponse?) -> Int? {
+    static func retryAfterSeconds(from response: HTTPURLResponse?) -> Int? {
         let headerValue = response?.allHeaderFields.first(where: { key, _ in
             String(describing: key).caseInsensitiveCompare("Retry-After") == .orderedSame
         })?.value
@@ -582,6 +625,264 @@ struct GeminiClient {
                 || quotaMetric.contains("perday") || quotaMetric.contains("per_day")
                 || quotaId.contains("daily") || quotaMetric.contains("daily")
         }
+    }
+}
+
+// MARK: - Claude クライアント
+
+/// Anthropic の models.list を保存済みキーで呼び、構造化出力に対応する要約用モデルだけを返す。
+/// 仕様は 2026-12-02 時点の公式ドキュメントで確認した（新しいモデルから順に返る）。
+enum ClaudeModelCatalog {
+    static func list(apiKey: String, completion: @escaping ([String: Any]) -> Void) {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
+        let session = URLSession(configuration: config)
+        fetch(session: session, apiKey: apiKey, afterId: nil, collected: [], remainingPages: 10,
+              completion: completion)
+    }
+
+    private static func fetch(session: URLSession, apiKey: String, afterId: String?,
+                              collected: [[String: String]], remainingPages: Int,
+                              completion: @escaping ([String: Any]) -> Void) {
+        guard remainingPages > 0 else {
+            completion(["ok": false, "errorKind": "invalid-response", "error": "モデル一覧のページ数が上限を超えました"])
+            return
+        }
+        var components = URLComponents(string: "https://api.anthropic.com/v1/models")!
+        components.queryItems = [URLQueryItem(name: "limit", value: "1000")]
+        if let afterId {
+            components.queryItems?.append(URLQueryItem(name: "after_id", value: afterId))
+        }
+        var request = URLRequest(url: components.url!)
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
+        session.dataTask(with: request) { data, response, error in
+            if let error {
+                completion(["ok": false, "errorKind": "network", "error": error.localizedDescription])
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let bodyText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            guard status == 200, let data,
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let entries = root["data"] as? [[String: Any]] else {
+                let kind = (status == 401 || status == 403) ? "authentication" : (status == 429 ? "rate-limit" : "api-error")
+                let detail = ClaudeClient.errorMessage(from: bodyText).map { "：\($0)" } ?? ""
+                completion(["ok": false, "errorKind": kind, "error": "モデル一覧の取得に失敗しました（HTTP \(status)）\(detail)"])
+                return
+            }
+            let selected = entries.compactMap { entry -> [String: String]? in
+                guard let id = entry["id"] as? String, id.hasPrefix("claude-"), isSafeModelId(id) else { return nil }
+                if (entry["lifecycle"] as? String) == "retired" { return nil }
+                // 要約は構造化出力を使うため、非対応と明示されたモデルは除外する。
+                if let capabilities = entry["capabilities"] as? [String: Any],
+                   let structured = capabilities["structured_outputs"] as? [String: Any],
+                   let supported = structured["supported"] as? Bool, !supported { return nil }
+                let displayName = (entry["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+            }
+            var all = collected
+            for model in selected where !all.contains(where: { $0["id"] == model["id"] }) {
+                all.append(model)
+            }
+            if (root["has_more"] as? Bool) == true, let lastId = root["last_id"] as? String, !lastId.isEmpty {
+                fetch(session: session, apiKey: apiKey, afterId: lastId, collected: all,
+                      remainingPages: remainingPages - 1, completion: completion)
+            } else {
+                completion(["ok": true, "provider": claudeProvider, "models": all])
+            }
+        }.resume()
+    }
+}
+
+struct ClaudeClient {
+    let apiKey: String
+
+    private static let maxRetries = 2
+    /// 長い字幕の要約は数分かかることがある。background.jsの期限（450秒）より短くする。
+    private static let requestTimeout: TimeInterval = 300
+    /// 要約本文は最大20,000文字。JSON記号と思考分を含めても収まる上限にする。
+    private static let maxOutputTokens = 32_000
+
+    func summarize(model: String, prompt: String, transcript: String,
+                   completion: @escaping ([String: Any]) -> Void) {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedTranscript.isEmpty {
+            completion(["ok": false, "errorKind": "caption-unavailable", "error": "caption transcript is required"])
+            return
+        }
+        guard isSafeModelId(model) else {
+            completion(["ok": false, "errorKind": "invalid-request", "error": "モデル名に使用できない文字があります"])
+            return
+        }
+        let body = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript)
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+            completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
+            return
+        }
+        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
+        request.httpBody = httpBody
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = Self.requestTimeout
+        config.timeoutIntervalForResource = Self.requestTimeout
+        let session = URLSession(configuration: config)
+        ProviderRequestGate.claude.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
+            var result = blockedResponse
+            result["queueWaitMs"] = queueWaitMs
+            completion(result)
+        }) { queueWaitMs in
+            let startedAt = Date()
+            self.send(session: session, request: request, attempt: 0) { result in
+                var result = result
+                result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
+                result["queueWaitMs"] = queueWaitMs
+                let retryAfter = (result["errorKind"] as? String) == "rate-limit"
+                    ? TimeInterval(result["retryAfter"] as? Int ?? Int(ProviderRequestGate.claude.minimumIntervalSeconds))
+                    : nil
+                ProviderRequestGate.claude.finish(retryAfter: retryAfter)
+                completion(result)
+            }
+        }
+    }
+
+    /// background.jsのbuildPromptが指示するJSON構造と同じ形。Rustの
+    /// youyaku-provider-claudeとも揃える。
+    private static let summarySchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "summary": ["type": "string"],
+            "key_points": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "timestamp": ["type": "string"],
+                        "point": ["type": "string"],
+                    ],
+                    "required": ["timestamp", "point"],
+                    "additionalProperties": false,
+                ],
+            ],
+            "conclusion": ["type": "string"],
+            "source_mode": ["type": "string"],
+        ],
+        "required": ["summary", "key_points", "conclusion", "source_mode"],
+        "additionalProperties": false,
+    ]
+
+    private static func requestBody(model: String, prompt: String, transcript: String) -> [String: Any] {
+        [
+            "model": model,
+            "max_tokens": maxOutputTokens,
+            "messages": [[
+                "role": "user",
+                "content": "\(prompt)\n\n## 字幕\n\(transcript)",
+            ]],
+            // 構造化出力でコードフェンスや前置きの混入を防ぐ。
+            "output_config": ["format": ["type": "json_schema", "schema": summarySchema]],
+        ]
+    }
+
+    private func send(session: URLSession, request: URLRequest, attempt: Int,
+                      completion: @escaping ([String: Any]) -> Void) {
+        session.dataTask(with: request) { data, response, error in
+            if let error {
+                DebugLogStore.record("claude-network-error", details: [
+                    "attempt": attempt,
+                    "willRetry": attempt < Self.maxRetries,
+                    "error": error.localizedDescription,
+                ])
+                if attempt < Self.maxRetries {
+                    self.retry(session: session, request: request, attempt: attempt, completion: completion)
+                    return
+                }
+                completion(["ok": false, "errorKind": "network", "error": error.localizedDescription])
+                return
+            }
+
+            let httpResponse = response as? HTTPURLResponse
+            let status = httpResponse?.statusCode ?? 0
+            let bodyText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            DebugLogStore.record("claude-http", details: ["status": status, "attempt": attempt])
+
+            if status == 200, let data {
+                completion(Self.parseSuccess(data: data, bodyText: bodyText))
+                return
+            }
+
+            let message = Self.errorMessage(from: bodyText) ?? "HTTP \(status)"
+            if status == 429 {
+                // 上限到達（spend cap）の429にはretry-afterが無い。その場合は待機秒数を返さない。
+                var resp: [String: Any] = [
+                    "ok": false, "errorKind": "rate-limit", "error": message, "httpStatus": status,
+                ]
+                if let retry = GeminiClient.retryAfterSeconds(from: httpResponse) { resp["retryAfter"] = retry }
+                DebugLogStore.record("claude-rate-limit", details: ["retryAfter": resp["retryAfter"] ?? 0])
+                completion(resp)
+                return
+            }
+
+            // x-should-retry: false が付いた失敗は再試行しない（公式の再試行指針）。
+            let shouldRetryHeader = httpResponse?.value(forHTTPHeaderField: "x-should-retry")?.lowercased()
+            let retryable = status >= 500 && shouldRetryHeader != "false"
+            if retryable, attempt < Self.maxRetries {
+                self.retry(session: session, request: request, attempt: attempt, completion: completion)
+                return
+            }
+
+            let kind = (status == 401 || status == 403) ? "authentication" : "api-error"
+            let prefix = status == 529 ? "Claude APIが混雑しています: " : ""
+            completion(["ok": false, "errorKind": kind, "error": prefix + message,
+                        "httpStatus": status, "raw": String(bodyText.prefix(1200))])
+        }.resume()
+    }
+
+    private func retry(session: URLSession, request: URLRequest, attempt: Int,
+                       completion: @escaping ([String: Any]) -> Void) {
+        ProviderRequestGate.claude.enqueueRetry {
+            self.send(session: session, request: request, attempt: attempt + 1, completion: completion)
+        }
+    }
+
+    /// Messages API の content[] から type=text のブロックだけを連結する（thinking等は除く）。
+    private static func parseSuccess(data: Data, bodyText: String) -> [String: Any] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ["ok": false, "errorKind": "invalid-response", "error": "Claude response was not JSON",
+                    "raw": String(bodyText.prefix(1200))]
+        }
+        let stopReason = root["stop_reason"] as? String ?? ""
+        if stopReason == "max_tokens" {
+            return ["ok": false, "errorKind": "invalid-response",
+                    "error": "出力が上限（max_tokens）で途切れました。圧縮率を上げて再試行してください"]
+        }
+        if stopReason == "refusal" {
+            return ["ok": false, "errorKind": "api-error", "error": "Claudeが安全上の理由で応答を拒否しました"]
+        }
+        let blocks = root["content"] as? [[String: Any]] ?? []
+        let text = blocks.filter { ($0["type"] as? String) == "text" }
+            .compactMap { $0["text"] as? String }
+            .joined()
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return ["ok": false, "errorKind": "invalid-response",
+                    "error": "Claude response did not contain output text (stop=\(stopReason))"]
+        }
+        return ["ok": true, "text": text]
+    }
+
+    /// {"type":"error","error":{"type":"...","message":"..."}} から説明文を取り出す。
+    static func errorMessage(from body: String) -> String? {
+        guard let data = body.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = root["error"] as? [String: Any] else {
+            return body.isEmpty ? nil : String(body.prefix(1200))
+        }
+        return (error["message"] as? String) ?? (error["type"] as? String)
     }
 }
 
@@ -716,49 +1017,49 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             respond(context, with: [
                 "ok": true,
                 "protocolVersion": 2,
-                "providers": [[
-                    "id": defaultAIProvider,
-                    "displayName": "Google Gemini",
-                    "defaultModel": defaultGeminiModel,
-                    "credentialLabel": "Gemini APIキー",
-                ]],
+                "providers": providerDescriptors,
             ])
 
         case "listModels":
-            guard requestedProvider(message) == defaultAIProvider else {
-                respond(context, with: ["ok": false, "errorKind": "unsupported-provider", "error": "未対応のAIプロバイダーです"])
+            let provider = requestedProvider(message)
+            guard isSupportedProvider(provider) else {
+                respond(context, with: unsupportedProviderResponse())
                 return
             }
-            guard let key = KeychainStore.loadApiKey() else {
+            guard let key = KeychainStore.loadApiKey(provider: provider) else {
                 respond(context, with: ["ok": false, "errorKind": "no-api-key", "error": "APIキーを保存するとモデル一覧を取得できます"])
                 return
             }
-            GeminiModelCatalog.list(apiKey: key) { [weak self] result in
+            let done: ([String: Any]) -> Void = { [weak self] result in
                 self?.respond(context, with: result)
+            }
+            if provider == claudeProvider {
+                ClaudeModelCatalog.list(apiKey: key, completion: done)
+            } else {
+                GeminiModelCatalog.list(apiKey: key, completion: done)
             }
 
         case "setApiKey", "setCredential":
-            guard requestedProvider(message) == defaultAIProvider else {
-                respond(context, with: [
-                    "ok": false,
-                    "errorKind": "unsupported-provider",
-                    "error": "未対応のAIプロバイダーです",
-                ])
+            let provider = requestedProvider(message)
+            guard isSupportedProvider(provider) else {
+                respond(context, with: unsupportedProviderResponse())
                 return
             }
             let key = (message["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if key.isEmpty {
                 respond(context, with: ["ok": false, "error": "empty key"])
             } else {
-                let status = KeychainStore.saveApiKey(key)
+                let status = KeychainStore.saveApiKey(key, provider: provider)
                 let ok = status == errSecSuccess
                 let error = ok ? "" : (SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)")
                 DebugLogStore.record("set-api-key", details: [
+                    "provider": provider,
                     "ok": ok,
                     "keychainStatus": Int(status),
                 ])
                 respond(context, with: [
                     "ok": ok,
+                    "provider": provider,
                     "errorKind": ok ? "" : "keychain",
                     "error": error,
                     "keychainStatus": Int(status),
@@ -766,39 +1067,37 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             }
 
         case "deleteApiKey", "deleteCredential":
-            guard requestedProvider(message) == defaultAIProvider else {
-                respond(context, with: [
-                    "ok": false,
-                    "errorKind": "unsupported-provider",
-                    "error": "未対応のAIプロバイダーです",
-                ])
+            let provider = requestedProvider(message)
+            guard isSupportedProvider(provider) else {
+                respond(context, with: unsupportedProviderResponse())
                 return
             }
-            let status = KeychainStore.deleteApiKey()
+            let status = KeychainStore.deleteApiKey(provider: provider)
             let deleted = status == errSecSuccess || status == errSecItemNotFound
             DebugLogStore.record("delete-api-key", details: [
+                "provider": provider,
                 "ok": deleted,
                 "keychainStatus": Int(status),
             ])
             respond(context, with: [
                 "ok": deleted,
+                "provider": provider,
                 "errorKind": deleted ? "" : "keychain",
                 "keychainStatus": Int(status),
             ])
 
         case "getStatus":
-            guard requestedProvider(message) == defaultAIProvider else {
-                respond(context, with: [
-                    "ok": false,
-                    "errorKind": "unsupported-provider",
-                    "error": "未対応のAIプロバイダーです",
-                ])
+            let provider = requestedProvider(message)
+            guard isSupportedProvider(provider) else {
+                respond(context, with: unsupportedProviderResponse())
                 return
             }
-            let keyResult = KeychainStore.loadApiKeyWithStatus()
+            let keyResult = KeychainStore.loadApiKeyWithStatus(provider: provider)
             let keychainOk = keyResult.status == errSecSuccess || keyResult.status == errSecItemNotFound
             respond(context, with: [
                 "ok": true,
+                "provider": provider,
+                "hasCredential": keyResult.key != nil,
                 "hasApiKey": keyResult.key != nil,
                 "keychainOk": keychainOk,
                 "keychainStatus": Int(keyResult.status),
@@ -828,17 +1127,18 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
+    private func unsupportedProviderResponse() -> [String: Any] {
+        ["ok": false, "errorKind": "unsupported-provider", "error": "未対応のAIプロバイダーです"]
+    }
+
     private func handleSummarize(_ message: [String: Any], context: NSExtensionContext) {
-        guard requestedProvider(message) == defaultAIProvider else {
-            respond(context, with: [
-                "ok": false,
-                "errorKind": "unsupported-provider",
-                "error": "未対応のAIプロバイダーです",
-            ])
+        let provider = requestedProvider(message)
+        guard isSupportedProvider(provider) else {
+            respond(context, with: unsupportedProviderResponse())
             return
         }
-        guard let apiKey = KeychainStore.loadApiKey() else {
-            respond(context, with: ["ok": false, "errorKind": "no-api-key"])
+        guard let apiKey = KeychainStore.loadApiKey(provider: provider) else {
+            respond(context, with: ["ok": false, "errorKind": "no-api-key", "provider": provider])
             return
         }
         guard let model = message["model"] as? String,
@@ -848,14 +1148,18 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return
         }
 
-        let client = GeminiClient(apiKey: apiKey)
         let transcriptLength = transcript.trimmingCharacters(in: .whitespacesAndNewlines).count
         DebugLogStore.record("summarize-native-start", details: [
+            "provider": provider,
             "model": model,
             "transcriptLength": transcriptLength,
         ])
-        client.summarize(model: model, prompt: prompt, transcript: transcript) { [weak self] result in
+        let done: ([String: Any]) -> Void = { [weak self] result in
+            var result = result
+            result["provider"] = provider
+            result["model"] = result["model"] ?? model
             DebugLogStore.record("summarize-native-done", details: [
+                "provider": provider,
                 "ok": result["ok"] ?? false,
                 "errorKind": result["errorKind"] ?? "",
                 "httpStatus": result["httpStatus"] ?? "",
@@ -865,6 +1169,13 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 "quotaDiagnostics": result["quotaDiagnostics"] ?? [],
             ])
             self?.respond(context, with: result)
+        }
+        if provider == claudeProvider {
+            ClaudeClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
+                                                   completion: done)
+        } else {
+            GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
+                                                   completion: done)
         }
     }
 

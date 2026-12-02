@@ -1,13 +1,13 @@
 // YouYakuTube content script
 // YouTube の watch ページで字幕パネルを操作し、取得した字幕を background へ渡す。
-// API キーと Gemini 通信はネイティブ側に閉じ込め、このページスクリプトでは扱わない。
+// API キーと AI API 通信はネイティブ側に閉じ込め、このページスクリプトでは扱わない。
 
 "use strict";
 
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20260930-playback-value-overlay";
+const DEV_BUILD = "dev-20261202-claude-provider";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -1976,13 +1976,20 @@ function showPanel(response, ctx) {
     logPanelGeometry(panel, "result");
 }
 
+// エラー文に出すプロバイダー名。未知のIDはそのまま表示する。
+function providerDisplayName(response) {
+    const id = response && response.provider ? String(response.provider) : "gemini";
+    return { gemini: "Gemini", claude: "Claude" }[id] || id;
+}
+
 function renderErrorHtml(kind, response) {
+    const providerName = escapeHtml(providerDisplayName(response));
     switch (kind) {
         case "no-api-key":
-            return `<p class="youyaku-error">Gemini API キーが未設定です。</p>
+            return `<p class="youyaku-error">${providerName} API キーが未設定です。</p>
                     <p class="youyaku-muted">ツールバーの YouYakuTube アイコンを開き、API キーを設定してください。</p>`;
         case "rate-limit":
-            return `<p class="youyaku-error">Gemini のレート制限に達しました。</p>
+            return `<p class="youyaku-error">${providerName} のレート制限に達しました。</p>
                     <p class="youyaku-muted">${response && response.retryAfter ? `約 ${escapeHtml(response.retryAfter)} 秒後に` : "しばらくしてから"}「再生成」で再試行してください。</p>`;
         case "daily-quota": {
             const resetDate = response && response.quotaResetAt ? new Date(response.quotaResetAt) : null;
