@@ -6,7 +6,7 @@
 use std::io::{self, Read, Write};
 
 use serde_json::{Value, json};
-use youyaku_core::{ProviderError, ProviderRegistry, SummaryRequest};
+use youyaku_core::{ProviderError, ProviderRegistry, Reasoning, SummaryRequest};
 use youyaku_protocol::{DEFAULT_PROVIDER, HostRequest, PROTOCOL_VERSION, ProviderList};
 use youyaku_provider_claude::ClaudeProvider;
 use youyaku_provider_gemini::GeminiProvider;
@@ -158,6 +158,7 @@ fn handle_request(
             model,
             prompt,
             transcript,
+            thinking,
             ..
         } => {
             let provider_id = provider.unwrap_or_else(|| DEFAULT_PROVIDER.into());
@@ -176,6 +177,7 @@ fn handle_request(
                 model,
                 prompt,
                 transcript,
+                reasoning: Reasoning::from_setting(thinking.as_deref()),
             };
             match provider.summarize(&summary_request, &credential) {
                 Ok(response) => json!({

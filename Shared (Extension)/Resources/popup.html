@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.15</p>
+            <p id="version-note" class="version-note">v2.0.16</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -83,6 +83,13 @@
             <select id="model">
                 <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（未照会）</option>
             </select>
+            <div id="claude-options">
+                <label for="claude-thinking">Claudeの思考（要約を書く前の推論）</label>
+                <select id="claude-thinking">
+                    <option value="default">あり（品質優先・既定）</option>
+                    <option value="off">なし（速度優先。要約が目標より短くなることがあります）</option>
+                </select>
+            </div>
             <div class="row"><button id="refresh-models" type="button">モデル一覧を更新</button></div>
             <p id="model-status" class="muted" role="status">保存済みAPIキーで利用候補を確認します。</p>
             <p class="muted">一覧はAPIが要約に使えると返した候補です（Geminiはテキスト生成、Claudeは構造化出力に対応するモデル）。無料枠・残りの利用枠・JSON出力の成功までは保証しません。</p>

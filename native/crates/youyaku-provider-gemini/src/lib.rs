@@ -329,6 +329,7 @@ mod tests {
             model: "../other".into(),
             prompt: "prompt".into(),
             transcript: "transcript".into(),
+            reasoning: youyaku_core::Reasoning::Default,
         };
         assert!(matches!(
             GeminiProvider::validate_request(&request),

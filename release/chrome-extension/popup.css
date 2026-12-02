@@ -213,3 +213,8 @@ button:hover {
 a {
     color: #0a84ff;
 }
+
+/* 条件付きで隠す設定欄（Claudeの思考など）。個別のdisplay指定より優先する。 */
+[hidden] {
+    display: none !important;
+}

@@ -28,6 +28,7 @@ const LOG_MIRROR_DELAY_MS = 1200;
 const DEFAULTS = {
     aiProvider: "gemini",
     aiModel: "gemini-3.5-flash-lite",
+    claudeThinking: "default",
     promptVersion: "v3-strict-compression",
     language: "ja",
     cacheEnabled: true,
@@ -141,6 +142,11 @@ function textFingerprint(text) {
     return `${value.length}-${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
 }
 
+// 思考の設定はClaudeにだけ渡す。他のプロバイダーでは送らない。
+function thinkingSetting(cfg) {
+    return cfg.aiProvider === "claude" && cfg.claudeThinking === "off" ? "off" : undefined;
+}
+
 function selectedInstruction(cfg) {
     return (cfg.customPrompt && cfg.customPrompt.trim()) || DEFAULT_INSTRUCTION;
 }
@@ -188,6 +194,8 @@ function cacheKeyFor(request, cfg, transcript, lengthPlan) {
         request.videoId,
         cfg.aiProvider,
         cfg.aiModel,
+        // 思考の有無で要約の長さと内容が変わるため、別のキャッシュにする。
+        `thinking-${thinkingSetting(cfg) || "default"}`,
         cfg.promptVersion,
         cfg.language,
         `compression-${lengthPlan.compressionRatio}`,
@@ -522,6 +530,7 @@ async function summarize(request) {
                 details: {
                     provider: cfg.aiProvider,
                     model: cfg.aiModel,
+                    thinking: thinkingSetting(cfg) || "default",
                     transcriptLineCount: captions.lineCount,
                     compressionRatio,
                     sourceCharacters: lengthPlan.sourceCharacters,
@@ -534,6 +543,7 @@ async function summarize(request) {
                 model: cfg.aiModel,
                 prompt: buildPrompt(cfg, request.title || "", lengthPlan),
                 transcript: captions.transcript,
+                thinking: thinkingSetting(cfg),
             }), 450000, "ネイティブ要約処理");
         } catch (err) {
             response = { ok: false, errorKind: err?.errorKind || "native", error: String(err) };

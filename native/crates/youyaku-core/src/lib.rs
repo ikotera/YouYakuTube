@@ -26,12 +26,33 @@ pub struct ModelDescriptor {
     pub display_name: String,
 }
 
+/// 要約前にモデルが行う思考（推論）の扱い。思考を持たないプロバイダーは無視する。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reasoning {
+    /// プロバイダー・モデルの既定に任せる（品質優先）。
+    #[default]
+    Default,
+    /// 思考を止めて待ち時間を短くする（速度優先）。
+    Off,
+}
+
+impl Reasoning {
+    /// 拡張から届く設定値を解釈する。未知の値は既定として扱う。
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("off") => Self::Off,
+            _ => Self::Default,
+        }
+    }
+}
+
 /// プロバイダーへ渡す共通要約要求。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SummaryRequest {
     pub model: String,
     pub prompt: String,
     pub transcript: String,
+    pub reasoning: Reasoning,
 }
 
 /// プロバイダーから返る共通要約応答。

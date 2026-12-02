@@ -19,6 +19,7 @@ const FALLBACK_DEFAULT_PROMPT = [
 const DEFAULTS = {
     aiProvider: "gemini",
     aiModel: "gemini-3.5-flash-lite",
+    claudeThinking: "default",
     customPrompt: "",
     compressionRatio: 5,
     cacheEnabled: true,
@@ -102,6 +103,8 @@ async function loadProviders() {
 }
 
 function updateProviderFields() {
+    // 思考の設定はClaudeにだけ効くため、他のプロバイダーでは隠す。
+    $("claude-options").hidden = $("provider").value !== "claude";
     const provider = providerDescriptors.find((item) => item.id === $("provider").value);
     if (!provider) return;
     $("api-key").placeholder = provider.credentialLabel || "APIキー";
@@ -195,6 +198,7 @@ async function loadSettings() {
     if (!modelByProvider[cfg.aiProvider]) modelByProvider[cfg.aiProvider] = cfg.aiModel;
     $("provider").value = cfg.aiProvider;
     showUnverifiedModel(cfg.aiModel);
+    $("claude-thinking").value = cfg.claudeThinking === "off" ? "off" : "default";
     $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
         ? cfg.customPrompt
         : promptDefaults.defaultPrompt;
@@ -264,6 +268,7 @@ async function saveSettings() {
         aiProvider: provider,
         aiModel: model,
         aiModelByProvider: { ...modelByProvider },
+        claudeThinking: $("claude-thinking").value === "off" ? "off" : "default",
         customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
         compressionRatio,
         cacheEnabled: $("cache-enabled").checked,

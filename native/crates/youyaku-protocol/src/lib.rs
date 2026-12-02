@@ -60,6 +60,9 @@ pub enum HostRequest {
         model: String,
         prompt: String,
         transcript: String,
+        /// `"off"`で思考を止める。未指定・その他はプロバイダーの既定。
+        #[serde(default)]
+        thinking: Option<String>,
         #[serde(default, rename = "requestId")]
         request_id: Option<String>,
     },
@@ -130,7 +133,16 @@ mod tests {
 
         assert!(matches!(
             request,
-            HostRequest::Summarize { provider: Some(provider), .. } if provider == "gemini"
+            HostRequest::Summarize { provider: Some(provider), thinking: None, .. } if provider == "gemini"
+        ));
+
+        let with_thinking: HostRequest = serde_json::from_str(
+            r#"{"type":"summarize","provider":"claude","model":"m","prompt":"p","transcript":"t","thinking":"off"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with_thinking,
+            HostRequest::Summarize { thinking: Some(value), .. } if value == "off"
         ));
     }
 

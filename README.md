@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.15` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.16` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -169,6 +169,7 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 | 要約プロンプト | 既定文を表示 | GUI 上で既定文を直接微調整可能 |
 | AIプロバイダー | `gemini` | `gemini`（Google Gemini）または`claude`（Anthropic Claude）。APIキーはプロバイダーごとに保存 |
 | モデル | `gemini-3.5-flash-lite`／`claude-haiku-5-5` | 保存済みAPIキーでモデル一覧を取得し、プルダウンから選択。Geminiは`generateContent`対応、Claudeは構造化出力（JSON Schema）対応のモデルだけを表示。プロバイダーを切り替えても、それぞれ最後に保存したモデルを復元 |
+| Claudeの思考 | あり | Claude選択時のみ表示。「なし」にすると要約を書く前の推論を止め、待ち時間が短く安定する（実測でHaiku 5.5の完了が42〜77秒→23〜28秒）。代わりに要約が目標文字数を下回ることがある。モデルが`disabled`を受け付けない場合は`between_tools`、それも不可なら`effort: low`で送り直す |
 | キャッシュ | オン | 字幕・タイトル・設定を含むキーで24時間保存 |
 
 圧縮率5倍は、時刻タグと空白を除いた字幕本文に対し、要約本文をおおむね1/5にする指定です。AIの出力は確率的ですが、目標値の±10%を必須範囲として強く指示します。短い動画は構造を保つため最低300文字、極端な長文を避けるため最大20,000文字に調整します。

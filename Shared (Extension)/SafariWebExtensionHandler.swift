@@ -705,7 +705,18 @@ struct ClaudeClient {
     /// 要約本文は最大20,000文字。JSON記号と思考分を含めても収まる上限にする。
     private static let maxOutputTokens = 32_000
 
-    func summarize(model: String, prompt: String, transcript: String,
+    /// 思考を止める指定の候補。モデルにより受け付ける値が違う（2026-12-02 時点:
+    /// Haiku 5.5 は`disabled`、Sonnet 5.5 は`between_tools`だけ）。どちらも拒否されたら
+    /// `effort: low`にする。Rustのyouyaku-provider-claudeと同じ順序。
+    enum ThinkingAttempt {
+        case modelDefault, disabled, betweenTools, lowEffort
+    }
+
+    static func thinkingAttempts(off: Bool) -> [ThinkingAttempt] {
+        off ? [.disabled, .betweenTools, .lowEffort] : [.modelDefault]
+    }
+
+    func summarize(model: String, prompt: String, transcript: String, thinkingOff: Bool = false,
                    completion: @escaping ([String: Any]) -> Void) {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedTranscript.isEmpty {
@@ -716,17 +727,22 @@ struct ClaudeClient {
             completion(["ok": false, "errorKind": "invalid-request", "error": "モデル名に使用できない文字があります"])
             return
         }
-        let body = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript)
-        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
-            completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
-            return
+        let attempts = Self.thinkingAttempts(off: thinkingOff)
+        var requests: [URLRequest] = []
+        for attempt in attempts {
+            let body = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript, thinking: attempt)
+            guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+                completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
+                return
+            }
+            var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
+            request.httpBody = httpBody
+            requests.append(request)
         }
-        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
-        request.httpBody = httpBody
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = Self.requestTimeout
@@ -738,7 +754,7 @@ struct ClaudeClient {
             completion(result)
         }) { queueWaitMs in
             let startedAt = Date()
-            self.send(session: session, request: request, attempt: 0) { result in
+            self.sendTryingThinking(session: session, requests: requests, index: 0) { result in
                 var result = result
                 result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
                 result["queueWaitMs"] = queueWaitMs
@@ -776,17 +792,43 @@ struct ClaudeClient {
         "additionalProperties": false,
     ]
 
-    private static func requestBody(model: String, prompt: String, transcript: String) -> [String: Any] {
-        [
+    private static func requestBody(model: String, prompt: String, transcript: String,
+                                    thinking: ThinkingAttempt) -> [String: Any] {
+        // 構造化出力でコードフェンスや前置きの混入を防ぐ。
+        var outputConfig: [String: Any] = ["format": ["type": "json_schema", "schema": summarySchema]]
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": maxOutputTokens,
             "messages": [[
                 "role": "user",
                 "content": "\(prompt)\n\n## 字幕\n\(transcript)",
             ]],
-            // 構造化出力でコードフェンスや前置きの混入を防ぐ。
-            "output_config": ["format": ["type": "json_schema", "schema": summarySchema]],
         ]
+        switch thinking {
+        case .modelDefault: break
+        case .disabled: body["thinking"] = ["type": "disabled"]
+        case .betweenTools: body["thinking"] = ["type": "between_tools"]
+        case .lowEffort: outputConfig["effort"] = "low"
+        }
+        body["output_config"] = outputConfig
+        return body
+    }
+
+    /// モデルが受け付けない思考の指定は400で即座に返るため、次の候補で送り直す。
+    private func sendTryingThinking(session: URLSession, requests: [URLRequest], index: Int,
+                                    completion: @escaping ([String: Any]) -> Void) {
+        send(session: session, request: requests[index], attempt: 0) { result in
+            let status = result["httpStatus"] as? Int ?? 0
+            let message = (result["error"] as? String ?? "").lowercased()
+            if status == 400, index + 1 < requests.count,
+               message.contains("thinking") || message.contains("effort") {
+                DebugLogStore.record("claude-thinking-fallback", details: ["from": index, "to": index + 1])
+                self.sendTryingThinking(session: session, requests: requests, index: index + 1,
+                                        completion: completion)
+                return
+            }
+            completion(result)
+        }
     }
 
     private func send(session: URLSession, request: URLRequest, attempt: Int,
@@ -1171,8 +1213,9 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             self?.respond(context, with: result)
         }
         if provider == claudeProvider {
+            let thinkingOff = (message["thinking"] as? String) == "off"
             ClaudeClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
-                                                   completion: done)
+                                                   thinkingOff: thinkingOff, completion: done)
         } else {
             GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
                                                    completion: done)

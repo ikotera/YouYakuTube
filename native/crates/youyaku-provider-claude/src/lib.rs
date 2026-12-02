@@ -9,7 +9,8 @@ use reqwest::{StatusCode, blocking::Client};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use youyaku_core::{
-    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, SummaryRequest, SummaryResponse,
+    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, Reasoning, SummaryRequest,
+    SummaryResponse,
 };
 
 const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
@@ -60,8 +61,8 @@ impl ClaudeProvider {
         Ok(())
     }
 
-    fn request_body(request: &SummaryRequest) -> Value {
-        json!({
+    fn request_body(request: &SummaryRequest, thinking: ThinkingAttempt) -> Value {
+        let mut body = json!({
             "model": request.model,
             "max_tokens": MAX_OUTPUT_TOKENS,
             "messages": [{
@@ -71,7 +72,14 @@ impl ClaudeProvider {
             // 表示側はsummary/key_points/conclusionをJSONとして読むため、
             // 構造化出力でコードフェンスや前置きの混入を防ぐ。
             "output_config": { "format": { "type": "json_schema", "schema": summary_schema() } },
-        })
+        });
+        match thinking {
+            ThinkingAttempt::ModelDefault => {}
+            ThinkingAttempt::Disabled => body["thinking"] = json!({ "type": "disabled" }),
+            ThinkingAttempt::BetweenTools => body["thinking"] = json!({ "type": "between_tools" }),
+            ThinkingAttempt::LowEffort => body["output_config"]["effort"] = json!("low"),
+        }
+        body
     }
 
     fn parse_response(body: &str) -> Result<String, ProviderError> {
@@ -172,19 +180,64 @@ impl AiProvider for ClaudeProvider {
         if credential.trim().is_empty() {
             return Err(ProviderError::Authentication("APIキーが空です".into()));
         }
-        let response = self
-            .client
-            .post(format!("{}/v1/messages", self.endpoint))
-            .header("x-api-key", credential)
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .json(&Self::request_body(request))
-            .send()
-            .map_err(|error| ProviderError::Network(error.to_string()))?;
-        let body = read_body(response)?;
-        Ok(SummaryResponse {
-            text: Self::parse_response(&body)?,
-        })
+        let attempts = thinking_attempts(request.reasoning);
+        for (index, attempt) in attempts.iter().enumerate() {
+            let response = self
+                .client
+                .post(format!("{}/v1/messages", self.endpoint))
+                .header("x-api-key", credential)
+                .header("anthropic-version", ANTHROPIC_VERSION)
+                .json(&Self::request_body(request, *attempt))
+                .send()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            let status = response.status();
+            let body = response
+                .text()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            if status.is_success() {
+                return Ok(SummaryResponse {
+                    text: Self::parse_response(&body)?,
+                });
+            }
+            let message =
+                parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+            // モデルが受け付けない思考の指定は400で即座に返る。次の方法で止め直す。
+            if index + 1 < attempts.len() && rejects_thinking_setting(status, &message) {
+                continue;
+            }
+            return Err(classify_status(status, message));
+        }
+        Err(ProviderError::InvalidRequest(
+            "思考の設定をモデルが受け付けませんでした".into(),
+        ))
     }
+}
+
+/// 思考を止める指定の候補。モデルにより受け付ける値が違う（2026-12-02 時点:
+/// Haiku 5.5 は`disabled`、Sonnet 5.5 は`between_tools`だけを受け付ける）。
+/// どちらも拒否されたら、思考を浅くする`effort: low`にする。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ThinkingAttempt {
+    ModelDefault,
+    Disabled,
+    BetweenTools,
+    LowEffort,
+}
+
+fn thinking_attempts(reasoning: Reasoning) -> Vec<ThinkingAttempt> {
+    match reasoning {
+        Reasoning::Default => vec![ThinkingAttempt::ModelDefault],
+        Reasoning::Off => vec![
+            ThinkingAttempt::Disabled,
+            ThinkingAttempt::BetweenTools,
+            ThinkingAttempt::LowEffort,
+        ],
+    }
+}
+
+fn rejects_thinking_setting(status: StatusCode, message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    status == StatusCode::BAD_REQUEST && (message.contains("thinking") || message.contains("effort"))
 }
 
 /// background.jsのbuildPromptが指示するJSON構造と同じ形。変更するときは両方を揃える。
@@ -326,6 +379,7 @@ mod tests {
             model: model.into(),
             prompt: "prompt".into(),
             transcript: "[0:01] 字幕".into(),
+            reasoning: Reasoning::Default,
         }
     }
 
@@ -339,7 +393,9 @@ mod tests {
 
     #[test]
     fn request_body_uses_structured_output_and_transcript() {
-        let body = ClaudeProvider::request_body(&request("claude-haiku-5-5"));
+        let body =
+            ClaudeProvider::request_body(&request("claude-haiku-5-5"), ThinkingAttempt::ModelDefault);
+        assert!(body.get("thinking").is_none());
         assert_eq!(body["model"], "claude-haiku-5-5");
         assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
         assert_eq!(body["output_config"]["format"]["type"], "json_schema");
@@ -355,6 +411,36 @@ mod tests {
                 .unwrap()
                 .contains("[0:01] 字幕")
         );
+    }
+
+    #[test]
+    fn thinking_off_tries_each_supported_form() {
+        assert_eq!(
+            thinking_attempts(Reasoning::Default),
+            vec![ThinkingAttempt::ModelDefault]
+        );
+        let attempts = thinking_attempts(Reasoning::Off);
+        let req = request("claude-haiku-5-5");
+        let bodies: Vec<_> = attempts
+            .iter()
+            .map(|attempt| ClaudeProvider::request_body(&req, *attempt))
+            .collect();
+        assert_eq!(bodies[0]["thinking"]["type"], "disabled");
+        assert_eq!(bodies[1]["thinking"]["type"], "between_tools");
+        assert_eq!(bodies[2]["output_config"]["effort"], "low");
+        assert_eq!(bodies[2]["output_config"]["format"]["type"], "json_schema");
+        assert!(rejects_thinking_setting(
+            StatusCode::BAD_REQUEST,
+            "thinking.type: 'disabled' is not supported for this model"
+        ));
+        assert!(!rejects_thinking_setting(
+            StatusCode::BAD_REQUEST,
+            "messages: too long"
+        ));
+        assert!(!rejects_thinking_setting(
+            StatusCode::UNAUTHORIZED,
+            "thinking"
+        ));
     }
 
     #[test]
@@ -458,6 +544,7 @@ mod tests {
                     model: DEFAULT_MODEL.into(),
                     prompt: "字幕を日本語で要約し、指定のJSONだけを返してください。".into(),
                     transcript: "[0:00] 今日はRustの所有権について説明します。\n[0:30] 値には所有者が一人だけいます。".into(),
+                    reasoning: Reasoning::Off,
                 },
                 &key,
             )

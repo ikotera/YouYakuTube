@@ -112,11 +112,13 @@ try {
             options: [...select.options].map((option) => option.value),
             model: document.querySelector('#model').value,
             placeholder: document.querySelector('#api-key').placeholder,
+            thinkingVisible: !document.querySelector('#claude-options').hidden,
         }), 300);
     })`);
     assert.ok(switched.options.includes("gemini") && switched.options.includes("claude"), JSON.stringify(switched));
     assert.equal(switched.model, "claude-haiku-5-5", JSON.stringify(switched));
     assert.equal(switched.placeholder, "Claude APIキー", JSON.stringify(switched));
+    assert.equal(switched.thinkingVisible, true, JSON.stringify(switched));
 
     // OSの秘密情報保管庫はChromeプロファイルから独立している。既存APIキーで
     // 実通信しないよう、未知のプロバイダーを渡して新メッセージの解釈だけを確認する。
