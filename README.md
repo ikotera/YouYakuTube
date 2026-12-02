@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.17` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.18` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -178,7 +178,7 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 | ホイールで速度・音量を変更 | オン | 動画・追加ボタン上のみ有効。右／左で速度±0.1倍、上／下で音量±1%。YouTubeの速度設定と音量スライダーも同期 |
 | 再生速度ホイール感度 | 1倍 | 0.25〜4倍。高くすると同じホイール移動量で速度が多く変化 |
 | 音量ホイール感度 | 2倍 | 0.25〜4倍。機種ごとのホイール入力差を補正 |
-| 動画を上部に固定 | オン | デスクトップのみ。横幅と動画の縦横比に応じ、検索バーを除く画面全体まで拡大。コメントは残りの領域でスクロール（領域がなくなる場合あり） |
+| 動画を上部に固定 | オン | デスクトップのみ。横幅と動画の縦横比に応じ、検索バーを除く画面全体まで拡大。コメントは残りの領域でスクロール（領域がなくなる場合あり）。ライブ配信のチャットを開いているときは、動画の下の右側にチャット、左側にコメント・要約を並べる |
 | 要約プロンプト | 既定文を表示 | GUI 上で既定文を直接微調整可能 |
 | AIプロバイダー | `gemini` | `gemini`（Google Gemini）または`claude`（Anthropic Claude）。APIキーはプロバイダーごとに保存 |
 | モデル | `gemini-3.5-flash-lite`／`claude-haiku-5-5` | 保存済みAPIキーでモデル一覧を取得し、プルダウンから選択。Geminiは`generateContent`対応、Claudeは構造化出力（JSON Schema）対応のモデルだけを表示。プロバイダーを切り替えても、それぞれ最後に保存したモデルを復元 |
@@ -229,6 +229,8 @@ npm run build:chrome
 npm run test:companion
 npm run test:rust
 npm run test:chrome-companion
+# 動画固定中のライブチャットの配置（実YouTubeのライブ配信が必要。既定では実行しない）
+node tools/test-live-chat-layout.js
 # 実Claude APIで途中表示の経路を確認（利用枠を消費。既定では実行しない）
 npm run test:streaming-live
 git diff --check
