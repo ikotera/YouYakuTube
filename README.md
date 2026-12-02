@@ -81,6 +81,18 @@ FOT-Budo はリポジトリへ同梱しません。ビルド時に `~/Library/Fo
 5. 通常表示されるAPI認証情報欄からAPIキーを保存します。
 6. 必要に応じて圧縮率、要約プロンプト、モデル、キャッシュ、動画ページの動作を設定します。
 
+コマンドで入れ替える場合（現行のXcodeはプロジェクトの最低対応macOS 10.14を受け付けないため、12.0を指定してビルドします）:
+
+```bash
+xcodebuild -project YouYakuTube.xcodeproj -scheme "YouYakuTube (macOS)" -configuration Release \
+  -derivedDataPath /tmp/YYTRelease MACOSX_DEPLOYMENT_TARGET=12.0 -allowProvisioningUpdates build
+ditto /tmp/YYTRelease/Build/Products/Release/YouYakuTube.app /Applications/YouYakuTube.app
+open /Applications/YouYakuTube.app   # 一度起動するとSafariに機能拡張が登録される
+pluginkit -mAvvv -p com.apple.Safari.web-extension | grep -A2 -i youyaku   # 版の確認
+```
+
+SafariのAPIキーはSafari機能拡張専用のKeychain項目に保存されます。Chrome（Local Companion）で保存したキーとは共有しないため、Safariの設定画面で改めて保存してください。
+
 ### Chrome開発版
 
 ```bash
