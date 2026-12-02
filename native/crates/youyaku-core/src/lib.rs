@@ -110,6 +110,18 @@ pub trait AiProvider: Send + Sync {
         request: &SummaryRequest,
         credential: &str,
     ) -> Result<SummaryResponse, ProviderError>;
+
+    /// 生成途中の本文を`on_text`へ増分で渡しながら要約する。ストリーミングに
+    /// 対応しないプロバイダーは既定実装のまま、完了後の結果だけを返す。
+    fn summarize_stream(
+        &self,
+        request: &SummaryRequest,
+        credential: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<SummaryResponse, ProviderError> {
+        let _ = on_text;
+        self.summarize(request, credential)
+    }
 }
 
 /// プロバイダーIDから実装を選ぶ登録表。

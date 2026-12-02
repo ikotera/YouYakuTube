@@ -1,6 +1,6 @@
 {
   "name": "youyakutube",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "private": true,
   "scripts": {
     "build:chrome": "node tools/build-chrome.js",
@@ -10,6 +10,8 @@
     "test:chrome-companion": "npm run build:chrome && npm run build:companion && node tools/test-chrome-companion-browser.js",
     "test:rust": "cargo test --manifest-path native/Cargo.toml --workspace",
     "test:companion": "npm run build:companion && node tools/test-companion.js",
-    "test:version": "node tools/test-version.js"
+    "test:version": "node tools/test-version.js",
+    "test:partial": "node tools/test-partial-summary.js",
+    "test:streaming-live": "npm run build:chrome && npm run build:companion && YOUYAKU_LIVE=1 node tools/test-chrome-streaming-live.js"
   }
 }

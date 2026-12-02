@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.16` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.17` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -25,6 +25,7 @@ YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選ん
 - 24時間の端末内キャッシュ
 - AIプロバイダーの選択（Google Gemini／Anthropic Claude）と、プロバイダーごとのAPIキー保存
 - モデル一覧の動的取得と、プロバイダー別の送信間隔制御（Gemini 5秒・Claude 2秒）
+- Claudeの要約を生成途中から順次表示（概要→重要ポイント→結語の順。完了までコピー等は無効）
 - API キーの Keychain 保存
 - デバッグモード時の診断情報と JSONL ログ
 
@@ -196,7 +197,7 @@ v1.0.2以降、通常表示から動画固定をオンにすると、YouTube自�
 1. [Claude Console](https://platform.claude.com) でAPIキーを発行します（従量課金。Claude.ai の Pro／Max 契約とは別です）。
 2. 設定画面の「モデル」で AIプロバイダーを `Anthropic Claude` にし、「API認証情報」にキーを入れて保存します。キーは Gemini とは別の項目として Keychain／Credential Manager に保存されます。
 3. 「モデル一覧を更新」で利用できるモデルを選び、「設定を保存」を押します。既定は最も安価な `claude-haiku-5-5` です。
-4. 要約は Messages API（`/v1/messages`）の構造化出力で JSON を受け取ります。出力上限は 32,000 トークンです。429（レート制限）は `retry-after` を待ってから「再生成」で再試行してください。月の利用上限（spend cap）に達した場合の429には待機秒数がありません。
+4. 要約は Messages API（`/v1/messages`）の構造化出力とストリーミングで JSON を受け取り、生成途中から表示します。Chrome は `connectNative` の常時接続で Companion から途中経過を受け取り、Safari はネイティブ側に溜めた途中経過を約0.7秒ごとに問い合わせます。出力上限は 32,000 トークンです。429（レート制限）は `retry-after` を待ってから「再生成」で再試行してください。月の利用上限（spend cap）に達した場合の429には待機秒数がありません。
 - ログは認証情報らしいフィールドを除外し、最大サイズを超えると古い行を削ります。
 
 ## 開発時の確認
@@ -207,6 +208,7 @@ node --check "Shared (Extension)/Resources/background.js"
 node --check "Shared (Extension)/Resources/popup.js"
 node --check "Shared (App)/Resources/Script.js"
 node "tools/test-compression.js"
+node "tools/test-partial-summary.js"
 # agent-browser を使用した再生操作・分割表示の回帰テスト
 node "tools/test-playback-browser.js"
 # Chromeの実拡張で音量同期・通信を検証（字幕とnative応答はfixture、Gemini通信なし）
@@ -215,6 +217,8 @@ npm run build:chrome
 npm run test:companion
 npm run test:rust
 npm run test:chrome-companion
+# 実Claude APIで途中表示の経路を確認（利用枠を消費。既定では実行しない）
+npm run test:streaming-live
 git diff --check
 ```
 

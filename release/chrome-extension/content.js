@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20261202-claude-provider";
+const DEV_BUILD = "dev-20261202-streaming";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -1321,10 +1321,85 @@ function sendSummaryMessage(message, timeoutMs = 15000) {
     return withDeadline(browser.runtime.sendMessage(message), timeoutMs, "拡張機能との通信");
 }
 
-async function pollSummaryJob(jobId, videoId) {
+// 生成途中のJSON（例: `{"summary":"途中まで`）を、閉じていない文字列・配列・
+// オブジェクトを補って読める形にする。読めない末尾は区切り（, { [）まで戻して捨てる。
+function parsePartialSummaryJson(text) {
+    const source = String(text || "");
+    let cut = source.length;
+    for (let attempt = 0; attempt < 40 && cut > 0; attempt++) {
+        const candidate = closePartialJson(source.slice(0, cut));
+        if (candidate) {
+            try {
+                const data = JSON.parse(candidate);
+                if (data && typeof data === "object" && !Array.isArray(data)) return data;
+            } catch (_) { /* さらに手前の区切りまで戻す */ }
+        }
+        const previous = Math.max(
+            source.lastIndexOf(",", cut - 1),
+            source.lastIndexOf("{", cut - 1),
+            source.lastIndexOf("[", cut - 1),
+        );
+        if (previous < 0 || previous >= cut) break;
+        // `{`・`[`は残し、`,`は捨てて直前の要素で閉じる。
+        cut = source[previous] === "," ? previous : previous + 1;
+    }
+    return null;
+}
+
+function closePartialJson(fragment) {
+    const stack = [];
+    let inString = false;
+    let escaped = false;
+    for (const char of fragment) {
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (char === "\\") escaped = true;
+            else if (char === '"') inString = false;
+            continue;
+        }
+        if (char === '"') inString = true;
+        else if (char === "{" || char === "[") stack.push(char);
+        else if (char === "}" || char === "]") stack.pop();
+    }
+    let result = fragment;
+    if (inString) {
+        // 途中のエスケープ（\ や \u12）は捨ててから文字列を閉じる。
+        result = result.replace(/\\(u[0-9a-fA-F]{0,3})?$/, "") + '"';
+    }
+    result = result.replace(/\s+$/, "");
+    if (/[,:]$/.test(result)) result = result.endsWith(":") ? `${result}null` : result.slice(0, -1);
+    for (let i = stack.length - 1; i >= 0; i--) result += stack[i] === "{" ? "}" : "]";
+    return result;
+}
+
+// 生成途中の要約を、完成時と同じ書式で表示する。操作ボタンは完了まで無効のまま。
+function showPanelPartial(ctx, partialText) {
+    if (!ctx || ctx.videoId !== currentWatchVideoId()) return;
+    const data = parsePartialSummaryJson(partialText);
+    if (!data) return;
+    const bodyHtml = renderSummaryHtml(data, ctx.videoId) +
+        `<p class="youyaku-muted youyaku-streaming">生成中…</p>`;
+    if (!isMobile && !isIOSDevice) {
+        renderDesktopPanel(ctx, bodyHtml, true);
+        return;
+    }
+    const panel = ensurePanel();
+    panel.dataset.videoId = ctx.videoId;
+    panel.style.display = "flex";
+    positionPanel(panel, ctx.button);
+    panel.innerHTML = `
+        ${panelHeaderHtml(ctx)}
+        <div class="youyaku-body">${bodyHtml}</div>
+    `;
+    attachPanelActions(panel, ctx, "", { loading: true });
+}
+
+async function pollSummaryJob(jobId, videoId, ctx) {
     const deadline = Date.now() + 480000;
+    let shownPartial = "";
     while (Date.now() < deadline) {
-        await delay(1500);
+        // 途中経過を表示し始めたら、文字が増えていく様子が分かる間隔で問い合わせる。
+        await delay(shownPartial ? 700 : 1000);
         if (currentWatchVideoId() !== videoId) return { ok: false, errorKind: "cancelled" };
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
@@ -1335,13 +1410,17 @@ async function pollSummaryJob(jobId, videoId) {
         if (response.errorKind !== "pending") {
             return response;
         }
+        if (ctx && response.partialText && response.partialText !== shownPartial) {
+            shownPartial = response.partialText;
+            showPanelPartial(ctx, shownPartial);
+        }
     }
     return { ok: false, errorKind: "timeout", error: "要約処理の待機上限（8分）に達しました。", contentBuild: DEV_BUILD };
 }
 
-async function resolvePendingResponse(response, videoId) {
+async function resolvePendingResponse(response, videoId, ctx) {
     if (response && response.errorKind === "pending" && response.jobId) {
-        return await pollSummaryJob(response.jobId, videoId);
+        return await pollSummaryJob(response.jobId, videoId, ctx);
     }
     return response;
 }
@@ -1409,7 +1488,7 @@ async function requestSummary(button, videoId) {
         if (!response) {
             logEvent("summary-request", { videoId, hasTranscript: !!payload.transcript });
             response = await sendSummaryMessage(payload);
-            response = await resolvePendingResponse(response, videoId);
+            response = await resolvePendingResponse(response, videoId, ctx);
             logEvent("summary-response", { videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind, cached: !!(response && response.cached) });
         }
     } catch (err) {
@@ -2100,7 +2179,7 @@ async function requestSummaryRefresh(ctx, opts = {}) {
             transcript: ctx.transcript || "",
             title: ctx.title || currentVideoTitle(),
         });
-        response = await resolvePendingResponse(response, ctx.videoId);
+        response = await resolvePendingResponse(response, ctx.videoId, ctx);
     } catch (err) {
         response = { ok: false, error: String(err), errorKind: err.errorKind || "unknown" };
     } finally {

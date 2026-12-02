@@ -3,7 +3,10 @@
 //! Claude固有のURL、ヘッダー、JSON形式、HTTPエラー解釈をこのcrateだけに閉じ込める。
 //! 仕様は 2026-12-02 時点の公式ドキュメント（platform.claude.com/docs）で確認した。
 
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader},
+    time::Duration,
+};
 
 use reqwest::{StatusCode, blocking::Client};
 use serde::Deserialize;
@@ -82,37 +85,6 @@ impl ClaudeProvider {
         body
     }
 
-    fn parse_response(body: &str) -> Result<String, ProviderError> {
-        let response: ClaudeResponse = serde_json::from_str(body)
-            .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
-        match response.stop_reason.as_deref() {
-            Some("max_tokens") => {
-                return Err(ProviderError::InvalidResponse(
-                    "出力が上限（max_tokens）で途切れました。圧縮率を上げて再試行してください".into(),
-                ));
-            }
-            Some("refusal") => {
-                return Err(ProviderError::Remote(
-                    "Claudeが安全上の理由で応答を拒否しました".into(),
-                ));
-            }
-            _ => {}
-        }
-        let text = response
-            .content
-            .into_iter()
-            .filter(|block| block.kind == "text")
-            .filter_map(|block| block.text)
-            .collect::<Vec<_>>()
-            .join("");
-        if text.trim().is_empty() {
-            return Err(ProviderError::InvalidResponse(
-                "応答にテキストがありません".into(),
-            ));
-        }
-        Ok(text)
-    }
-
     fn get(&self, url: reqwest::Url, credential: &str) -> Result<String, ProviderError> {
         let response = self
             .client
@@ -176,29 +148,42 @@ impl AiProvider for ClaudeProvider {
         request: &SummaryRequest,
         credential: &str,
     ) -> Result<SummaryResponse, ProviderError> {
+        self.summarize_stream(request, credential, &mut |_| {})
+    }
+
+    /// 常にストリーミング（SSE）で受け取る。途中表示に使えるほか、長い生成でも
+    /// 接続が無通信にならない。
+    fn summarize_stream(
+        &self,
+        request: &SummaryRequest,
+        credential: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<SummaryResponse, ProviderError> {
         Self::validate_request(request)?;
         if credential.trim().is_empty() {
             return Err(ProviderError::Authentication("APIキーが空です".into()));
         }
         let attempts = thinking_attempts(request.reasoning);
         for (index, attempt) in attempts.iter().enumerate() {
+            let mut body = Self::request_body(request, *attempt);
+            body["stream"] = json!(true);
             let response = self
                 .client
                 .post(format!("{}/v1/messages", self.endpoint))
                 .header("x-api-key", credential)
                 .header("anthropic-version", ANTHROPIC_VERSION)
-                .json(&Self::request_body(request, *attempt))
+                .json(&body)
                 .send()
                 .map_err(|error| ProviderError::Network(error.to_string()))?;
             let status = response.status();
+            if status.is_success() {
+                return Ok(SummaryResponse {
+                    text: read_stream(BufReader::new(response), on_text)?,
+                });
+            }
             let body = response
                 .text()
                 .map_err(|error| ProviderError::Network(error.to_string()))?;
-            if status.is_success() {
-                return Ok(SummaryResponse {
-                    text: Self::parse_response(&body)?,
-                });
-            }
             let message =
                 parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
             // モデルが受け付けない思考の指定は400で即座に返る。次の方法で止め直す。
@@ -210,6 +195,85 @@ impl AiProvider for ClaudeProvider {
         Err(ProviderError::InvalidRequest(
             "思考の設定をモデルが受け付けませんでした".into(),
         ))
+    }
+}
+
+/// 停止理由を確かめ、途中で切れた・拒否された出力を成功として扱わない。
+fn finalize_text(text: String, stop_reason: Option<&str>) -> Result<String, ProviderError> {
+    match stop_reason {
+        Some("max_tokens") => {
+            return Err(ProviderError::InvalidResponse(
+                "出力が上限（max_tokens）で途切れました。圧縮率を上げて再試行してください".into(),
+            ));
+        }
+        Some("refusal") => {
+            return Err(ProviderError::Remote(
+                "Claudeが安全上の理由で応答を拒否しました".into(),
+            ));
+        }
+        _ => {}
+    }
+    if text.trim().is_empty() {
+        return Err(ProviderError::InvalidResponse(
+            "応答にテキストがありません".into(),
+        ));
+    }
+    Ok(text)
+}
+
+#[derive(Default)]
+struct StreamState {
+    text: String,
+    stop_reason: Option<String>,
+}
+
+/// SSEを1行ずつ読み、本文の増分（text_delta）だけを`on_text`へ渡す。
+/// 思考（thinking_delta）や署名は表示に使わないため捨てる。
+fn read_stream<R: BufRead>(
+    reader: R,
+    on_text: &mut dyn FnMut(&str),
+) -> Result<String, ProviderError> {
+    let mut state = StreamState::default();
+    for line in reader.lines() {
+        let line = line.map_err(|error| ProviderError::Network(error.to_string()))?;
+        if let Some(delta) = apply_sse_line(&line, &mut state)? {
+            on_text(&delta);
+        }
+    }
+    finalize_text(state.text, state.stop_reason.as_deref())
+}
+
+fn apply_sse_line(line: &str, state: &mut StreamState) -> Result<Option<String>, ProviderError> {
+    let Some(data) = line.trim_end_matches('\r').strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let event: Value = serde_json::from_str(data.trim())
+        .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
+    match event["type"].as_str() {
+        Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+            let delta = event["delta"]["text"].as_str().unwrap_or_default();
+            state.text.push_str(delta);
+            Ok(Some(delta.to_string()))
+        }
+        Some("message_delta") => {
+            if let Some(reason) = event["delta"]["stop_reason"].as_str() {
+                state.stop_reason = Some(reason.to_string());
+            }
+            Ok(None)
+        }
+        // 200を返した後の失敗（過負荷など）はSSEのerrorイベントで届く。
+        Some("error") => {
+            let message = event["error"]["message"]
+                .as_str()
+                .unwrap_or("stream error")
+                .to_string();
+            Err(if event["error"]["type"] == "overloaded_error" {
+                ProviderError::Remote(format!("Claude APIが混雑しています: {message}"))
+            } else {
+                ProviderError::Remote(message)
+            })
+        }
+        _ => Ok(None),
     }
 }
 
@@ -299,20 +363,6 @@ fn classify_status(status: StatusCode, message: String) -> ProviderError {
 fn parse_error_message(body: &str) -> Option<String> {
     let response: ClaudeErrorEnvelope = serde_json::from_str(body).ok()?;
     response.error.map(|error| error.message)
-}
-
-#[derive(Deserialize)]
-struct ClaudeResponse {
-    #[serde(default)]
-    content: Vec<ClaudeContentBlock>,
-    stop_reason: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ClaudeContentBlock {
-    #[serde(rename = "type")]
-    kind: String,
-    text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -444,26 +494,20 @@ mod tests {
     }
 
     #[test]
-    fn parses_text_blocks_and_skips_thinking() {
-        let body = r#"{"content":[{"type":"thinking","thinking":"..."},{"type":"text","text":"{\"summary\":"},{"type":"text","text":"\"x\"}"}],"stop_reason":"end_turn"}"#;
-        assert_eq!(
-            ClaudeProvider::parse_response(body).unwrap(),
-            r#"{"summary":"x"}"#
-        );
-    }
-
-    #[test]
     fn truncated_and_refused_responses_are_errors() {
-        let truncated = r#"{"content":[{"type":"text","text":"{"}],"stop_reason":"max_tokens"}"#;
         assert!(matches!(
-            ClaudeProvider::parse_response(truncated),
+            finalize_text("{".into(), Some("max_tokens")),
             Err(ProviderError::InvalidResponse(_))
         ));
-        let refused = r#"{"content":[],"stop_reason":"refusal"}"#;
         assert!(matches!(
-            ClaudeProvider::parse_response(refused),
+            finalize_text(String::new(), Some("refusal")),
             Err(ProviderError::Remote(_))
         ));
+        assert!(matches!(
+            finalize_text(" ".into(), Some("end_turn")),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+        assert_eq!(finalize_text("{}".into(), Some("end_turn")).unwrap(), "{}");
     }
 
     #[test]

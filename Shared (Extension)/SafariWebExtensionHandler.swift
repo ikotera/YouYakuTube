@@ -11,7 +11,7 @@ import SafariServices
 import Security
 import os.log
 
-private let nativeBuild = "native-20261202-claude-provider"
+private let nativeBuild = "native-20261202-streaming"
 private let defaultAIProvider = "gemini"
 private let defaultGeminiModel = "gemini-3.5-flash-lite"
 private let claudeProvider = "claude"
@@ -700,7 +700,7 @@ struct ClaudeClient {
     let apiKey: String
 
     private static let maxRetries = 2
-    /// 長い字幕の要約は数分かかることがある。background.jsの期限（450秒）より短くする。
+    /// 受信が途切れたとみなす時間と、1回の要求全体の上限。background.jsの期限（450秒）より短い。
     private static let requestTimeout: TimeInterval = 300
     /// 要約本文は最大20,000文字。JSON記号と思考分を含めても収まる上限にする。
     private static let maxOutputTokens = 32_000
@@ -716,7 +716,9 @@ struct ClaudeClient {
         off ? [.disabled, .betweenTools, .lowEffort] : [.modelDefault]
     }
 
+    /// 常にストリーミング（SSE）で受け取る。`onText`には生成途中の本文全体を渡す。
     func summarize(model: String, prompt: String, transcript: String, thinkingOff: Bool = false,
+                   onText: ((String) -> Void)? = nil,
                    completion: @escaping ([String: Any]) -> Void) {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedTranscript.isEmpty {
@@ -727,11 +729,10 @@ struct ClaudeClient {
             completion(["ok": false, "errorKind": "invalid-request", "error": "モデル名に使用できない文字があります"])
             return
         }
-        let attempts = Self.thinkingAttempts(off: thinkingOff)
         var requests: [URLRequest] = []
-        for attempt in attempts {
-            let body = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript, thinking: attempt)
-            guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+        for attempt in Self.thinkingAttempts(off: thinkingOff) {
+            guard let httpBody = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript,
+                                                  thinking: attempt) else {
                 completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
                 return
             }
@@ -744,19 +745,21 @@ struct ClaudeClient {
             requests.append(request)
         }
 
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = Self.requestTimeout
-        config.timeoutIntervalForResource = Self.requestTimeout
-        let session = URLSession(configuration: config)
         ProviderRequestGate.claude.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
             var result = blockedResponse
             result["queueWaitMs"] = queueWaitMs
             completion(result)
         }) { queueWaitMs in
             let startedAt = Date()
-            self.sendTryingThinking(session: session, requests: requests, index: 0) { result in
+            var firstTextMs: Int?
+            let timedOnText: (String) -> Void = { text in
+                if firstTextMs == nil { firstTextMs = Int(Date().timeIntervalSince(startedAt) * 1000) }
+                onText?(text)
+            }
+            self.sendTryingThinking(requests: requests, index: 0, onText: timedOnText) { result in
                 var result = result
                 result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
+                if let firstTextMs { result["firstTextMs"] = firstTextMs }
                 result["queueWaitMs"] = queueWaitMs
                 let retryAfter = (result["errorKind"] as? String) == "rate-limit"
                     ? TimeInterval(result["retryAfter"] as? Int ?? Int(ProviderRequestGate.claude.minimumIntervalSeconds))
@@ -767,63 +770,48 @@ struct ClaudeClient {
         }
     }
 
-    /// background.jsのbuildPromptが指示するJSON構造と同じ形。Rustの
-    /// youyaku-provider-claudeとも揃える。
-    private static let summarySchema: [String: Any] = [
-        "type": "object",
-        "properties": [
-            "summary": ["type": "string"],
-            "key_points": [
-                "type": "array",
-                "items": [
-                    "type": "object",
-                    "properties": [
-                        "timestamp": ["type": "string"],
-                        "point": ["type": "string"],
-                    ],
-                    "required": ["timestamp", "point"],
-                    "additionalProperties": false,
-                ],
-            ],
-            "conclusion": ["type": "string"],
-            "source_mode": ["type": "string"],
-        ],
-        "required": ["summary", "key_points", "conclusion", "source_mode"],
-        "additionalProperties": false,
-    ]
+    /// background.jsのbuildPromptが指示するJSON構造と同じ形（Rustのyouyaku-provider-claudeとも揃える）。
+    /// 構造化出力はスキーマのキー順に書かれ、途中表示で概要を先に出したいので、キー順を保てない
+    /// JSONSerializationを使わず文字列で持つ。
+    private static let summarySchemaJSON = #"{"type":"object","properties":{"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"string"},"point":{"type":"string"}},"required":["timestamp","point"],"additionalProperties":false}},"conclusion":{"type":"string"},"source_mode":{"type":"string"}},"required":["summary","key_points","conclusion","source_mode"],"additionalProperties":false}"#
+    private static let outputConfigPlaceholder = "__YOUYAKU_OUTPUT_CONFIG__"
 
-    private static func requestBody(model: String, prompt: String, transcript: String,
-                                    thinking: ThinkingAttempt) -> [String: Any] {
-        // 構造化出力でコードフェンスや前置きの混入を防ぐ。
-        var outputConfig: [String: Any] = ["format": ["type": "json_schema", "schema": summarySchema]]
+    static func requestBody(model: String, prompt: String, transcript: String,
+                            thinking: ThinkingAttempt) -> Data? {
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxOutputTokens,
+            "stream": true,
             "messages": [[
                 "role": "user",
                 "content": "\(prompt)\n\n## 字幕\n\(transcript)",
             ]],
+            "output_config": outputConfigPlaceholder,
         ]
         switch thinking {
-        case .modelDefault: break
         case .disabled: body["thinking"] = ["type": "disabled"]
         case .betweenTools: body["thinking"] = ["type": "between_tools"]
-        case .lowEffort: outputConfig["effort"] = "low"
+        case .modelDefault, .lowEffort: break
         }
-        body["output_config"] = outputConfig
-        return body
+        guard let data = try? JSONSerialization.data(withJSONObject: body),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        // 構造化出力でコードフェンスや前置きの混入を防ぐ。
+        let effort = thinking == .lowEffort ? #","effort":"low""# : ""
+        let outputConfig = #"{"format":{"type":"json_schema","schema":"# + summarySchemaJSON + "}" + effort + "}"
+        return text.replacingOccurrences(of: "\"\(outputConfigPlaceholder)\"", with: outputConfig)
+            .data(using: .utf8)
     }
 
     /// モデルが受け付けない思考の指定は400で即座に返るため、次の候補で送り直す。
-    private func sendTryingThinking(session: URLSession, requests: [URLRequest], index: Int,
+    private func sendTryingThinking(requests: [URLRequest], index: Int, onText: @escaping (String) -> Void,
                                     completion: @escaping ([String: Any]) -> Void) {
-        send(session: session, request: requests[index], attempt: 0) { result in
+        send(request: requests[index], attempt: 0, onText: onText) { result in
             let status = result["httpStatus"] as? Int ?? 0
             let message = (result["error"] as? String ?? "").lowercased()
             if status == 400, index + 1 < requests.count,
                message.contains("thinking") || message.contains("effort") {
                 DebugLogStore.record("claude-thinking-fallback", details: ["from": index, "to": index + 1])
-                self.sendTryingThinking(session: session, requests: requests, index: index + 1,
+                self.sendTryingThinking(requests: requests, index: index + 1, onText: onText,
                                         completion: completion)
                 return
             }
@@ -831,74 +819,83 @@ struct ClaudeClient {
         }
     }
 
-    private func send(session: URLSession, request: URLRequest, attempt: Int,
+    private func send(request: URLRequest, attempt: Int, onText: @escaping (String) -> Void,
                       completion: @escaping ([String: Any]) -> Void) {
-        session.dataTask(with: request) { data, response, error in
-            if let error {
-                DebugLogStore.record("claude-network-error", details: [
-                    "attempt": attempt,
-                    "willRetry": attempt < Self.maxRetries,
-                    "error": error.localizedDescription,
-                ])
-                if attempt < Self.maxRetries {
-                    self.retry(session: session, request: request, attempt: attempt, completion: completion)
-                    return
-                }
-                completion(["ok": false, "errorKind": "network", "error": error.localizedDescription])
-                return
-            }
-
-            let httpResponse = response as? HTTPURLResponse
-            let status = httpResponse?.statusCode ?? 0
-            let bodyText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            DebugLogStore.record("claude-http", details: ["status": status, "attempt": attempt])
-
-            if status == 200, let data {
-                completion(Self.parseSuccess(data: data, bodyText: bodyText))
-                return
-            }
-
-            let message = Self.errorMessage(from: bodyText) ?? "HTTP \(status)"
-            if status == 429 {
-                // 上限到達（spend cap）の429にはretry-afterが無い。その場合は待機秒数を返さない。
-                var resp: [String: Any] = [
-                    "ok": false, "errorKind": "rate-limit", "error": message, "httpStatus": status,
-                ]
-                if let retry = GeminiClient.retryAfterSeconds(from: httpResponse) { resp["retryAfter"] = retry }
-                DebugLogStore.record("claude-rate-limit", details: ["retryAfter": resp["retryAfter"] ?? 0])
-                completion(resp)
-                return
-            }
-
-            // x-should-retry: false が付いた失敗は再試行しない（公式の再試行指針）。
-            let shouldRetryHeader = httpResponse?.value(forHTTPHeaderField: "x-should-retry")?.lowercased()
-            let retryable = status >= 500 && shouldRetryHeader != "false"
-            if retryable, attempt < Self.maxRetries {
-                self.retry(session: session, request: request, attempt: attempt, completion: completion)
-                return
-            }
-
-            let kind = (status == 401 || status == 403) ? "authentication" : "api-error"
-            let prefix = status == 529 ? "Claude APIが混雑しています: " : ""
-            completion(["ok": false, "errorKind": kind, "error": prefix + message,
-                        "httpStatus": status, "raw": String(bodyText.prefix(1200))])
-        }.resume()
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = Self.requestTimeout
+        config.timeoutIntervalForResource = Self.requestTimeout
+        let receiver = ClaudeStreamReceiver(onText: onText) { outcome in
+            self.handle(outcome, request: request, attempt: attempt, onText: onText, completion: completion)
+        }
+        // 受信側はセッションが強参照で保持し、完了時にfinishTasksAndInvalidateで解放する。
+        let session = URLSession(configuration: config, delegate: receiver, delegateQueue: nil)
+        session.dataTask(with: request).resume()
     }
 
-    private func retry(session: URLSession, request: URLRequest, attempt: Int,
+    private func handle(_ outcome: ClaudeStreamReceiver.Outcome, request: URLRequest, attempt: Int,
+                        onText: @escaping (String) -> Void, completion: @escaping ([String: Any]) -> Void) {
+        if let error = outcome.error {
+            DebugLogStore.record("claude-network-error", details: [
+                "attempt": attempt,
+                "willRetry": attempt < Self.maxRetries,
+                "error": error.localizedDescription,
+            ])
+            if attempt < Self.maxRetries {
+                retry(request: request, attempt: attempt, onText: onText, completion: completion)
+                return
+            }
+            completion(["ok": false, "errorKind": "network", "error": error.localizedDescription])
+            return
+        }
+
+        let status = outcome.status
+        let httpResponse = outcome.response
+        DebugLogStore.record("claude-http", details: ["status": status, "attempt": attempt])
+
+        if status == 200 {
+            if let streamError = outcome.streamError {
+                completion(["ok": false, "errorKind": "api-error", "error": streamError])
+                return
+            }
+            completion(Self.finalize(text: outcome.text, stopReason: outcome.stopReason))
+            return
+        }
+
+        let bodyText = outcome.errorBody
+        let message = Self.errorMessage(from: bodyText) ?? "HTTP \(status)"
+        if status == 429 {
+            // 上限到達（spend cap）の429にはretry-afterが無い。その場合は待機秒数を返さない。
+            var resp: [String: Any] = [
+                "ok": false, "errorKind": "rate-limit", "error": message, "httpStatus": status,
+            ]
+            if let retry = GeminiClient.retryAfterSeconds(from: httpResponse) { resp["retryAfter"] = retry }
+            DebugLogStore.record("claude-rate-limit", details: ["retryAfter": resp["retryAfter"] ?? 0])
+            completion(resp)
+            return
+        }
+
+        // x-should-retry: false が付いた失敗は再試行しない（公式の再試行指針）。
+        let shouldRetryHeader = httpResponse?.value(forHTTPHeaderField: "x-should-retry")?.lowercased()
+        if status >= 500, shouldRetryHeader != "false", attempt < Self.maxRetries {
+            retry(request: request, attempt: attempt, onText: onText, completion: completion)
+            return
+        }
+
+        let kind = (status == 401 || status == 403) ? "authentication" : "api-error"
+        let prefix = status == 529 ? "Claude APIが混雑しています: " : ""
+        completion(["ok": false, "errorKind": kind, "error": prefix + message,
+                    "httpStatus": status, "raw": String(bodyText.prefix(1200))])
+    }
+
+    private func retry(request: URLRequest, attempt: Int, onText: @escaping (String) -> Void,
                        completion: @escaping ([String: Any]) -> Void) {
         ProviderRequestGate.claude.enqueueRetry {
-            self.send(session: session, request: request, attempt: attempt + 1, completion: completion)
+            self.send(request: request, attempt: attempt + 1, onText: onText, completion: completion)
         }
     }
 
-    /// Messages API の content[] から type=text のブロックだけを連結する（thinking等は除く）。
-    private static func parseSuccess(data: Data, bodyText: String) -> [String: Any] {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ["ok": false, "errorKind": "invalid-response", "error": "Claude response was not JSON",
-                    "raw": String(bodyText.prefix(1200))]
-        }
-        let stopReason = root["stop_reason"] as? String ?? ""
+    /// 停止理由を確かめ、途中で切れた・拒否された出力を成功として扱わない。
+    static func finalize(text: String, stopReason: String) -> [String: Any] {
         if stopReason == "max_tokens" {
             return ["ok": false, "errorKind": "invalid-response",
                     "error": "出力が上限（max_tokens）で途切れました。圧縮率を上げて再試行してください"]
@@ -906,10 +903,6 @@ struct ClaudeClient {
         if stopReason == "refusal" {
             return ["ok": false, "errorKind": "api-error", "error": "Claudeが安全上の理由で応答を拒否しました"]
         }
-        let blocks = root["content"] as? [[String: Any]] ?? []
-        let text = blocks.filter { ($0["type"] as? String) == "text" }
-            .compactMap { $0["text"] as? String }
-            .joined()
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return ["ok": false, "errorKind": "invalid-response",
                     "error": "Claude response did not contain output text (stop=\(stopReason))"]
@@ -925,6 +918,144 @@ struct ClaudeClient {
             return body.isEmpty ? nil : String(body.prefix(1200))
         }
         return (error["message"] as? String) ?? (error["type"] as? String)
+    }
+}
+
+/// Messages APIのSSEを受け取り、本文の増分（text_delta）を積み上げる。
+/// 思考（thinking_delta）は表示しないため捨てる。HTTPエラー時は本文をそのまま溜める。
+final class ClaudeStreamReceiver: NSObject, URLSessionDataDelegate {
+    struct Outcome {
+        var status = 0
+        var response: HTTPURLResponse?
+        var text = ""
+        var stopReason = ""
+        var streamError: String?
+        var errorBody = ""
+        var error: Error?
+    }
+
+    private var outcome = Outcome()
+    private var pending = Data()
+    private var errorData = Data()
+    private let onText: (String) -> Void
+    private let completion: (Outcome) -> Void
+
+    init(onText: @escaping (String) -> Void, completion: @escaping (Outcome) -> Void) {
+        self.onText = onText
+        self.completion = completion
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        outcome.response = response as? HTTPURLResponse
+        outcome.status = outcome.response?.statusCode ?? 0
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard outcome.status == 200 else {
+            errorData.append(data)
+            return
+        }
+        pending.append(data)
+        while let newline = pending.firstIndex(of: 0x0A) {
+            let line = Data(pending[pending.startIndex..<newline])
+            pending = Data(pending[pending.index(after: newline)...])
+            handle(line: String(decoding: line, as: UTF8.self))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if !pending.isEmpty {
+            handle(line: String(decoding: pending, as: UTF8.self))
+            pending = Data()
+        }
+        outcome.error = error
+        outcome.errorBody = String(decoding: errorData, as: UTF8.self)
+        session.finishTasksAndInvalidate()
+        completion(outcome)
+    }
+
+    private func handle(line rawLine: String) {
+        let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+        guard line.hasPrefix("data:") else { return }
+        let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
+        guard let data = payload.data(using: .utf8),
+              let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        switch event["type"] as? String {
+        case "content_block_delta":
+            if let delta = event["delta"] as? [String: Any], (delta["type"] as? String) == "text_delta",
+               let text = delta["text"] as? String {
+                outcome.text += text
+                onText(outcome.text)
+            }
+        case "message_delta":
+            if let delta = event["delta"] as? [String: Any], let reason = delta["stop_reason"] as? String {
+                outcome.stopReason = reason
+            }
+        case "error":
+            // 200を返した後の失敗（過負荷など）はSSEのerrorイベントで届く。
+            let error = event["error"] as? [String: Any]
+            let message = error?["message"] as? String ?? "stream error"
+            outcome.streamError = (error?["type"] as? String) == "overloaded_error"
+                ? "Claude APIが混雑しています: \(message)" : message
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - 要約の途中経過（Safari）
+
+/// Safariのネイティブ処理は1回の要求に1回しか返せない。生成途中の本文をここに溜め、
+/// background.jsが`summaryProgress`で取りに来る。拡張のプロセスが終了すると失われる。
+enum SummaryStreamStore {
+    private struct Entry {
+        var text: String
+        var result: [String: Any]?
+        var updatedAt: Date
+    }
+
+    private static var entries: [String: Entry] = [:]
+    private static let lock = NSLock()
+    private static let retention: TimeInterval = 15 * 60
+
+    static func isValidId(_ id: String) -> Bool {
+        id.count <= 100 && id.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil
+    }
+
+    static func start(_ id: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = Date()
+        entries = entries.filter { now.timeIntervalSince($0.value.updatedAt) < retention }
+        entries[id] = Entry(text: "", result: nil, updatedAt: now)
+    }
+
+    static func update(_ id: String, text: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        entries[id]?.text = text
+        entries[id]?.updatedAt = Date()
+    }
+
+    static func finish(_ id: String, result: [String: Any]) {
+        lock.lock()
+        defer { lock.unlock() }
+        entries[id]?.result = result
+        entries[id]?.updatedAt = Date()
+    }
+
+    /// 完了していれば最終結果を返して消す。途中なら本文を返す。見つからなければnil。
+    static func take(_ id: String) -> [String: Any]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[id] else { return nil }
+        if let result = entry.result {
+            entries.removeValue(forKey: id)
+            return result
+        }
+        return ["ok": false, "errorKind": "pending", "streamId": id, "text": entry.text]
     }
 }
 
@@ -1164,6 +1295,18 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         case "summarize":
             handleSummarize(message, context: context)
 
+        case "summaryProgress":
+            let streamId = message["streamId"] as? String ?? ""
+            if SummaryStreamStore.isValidId(streamId), let progress = SummaryStreamStore.take(streamId) {
+                respond(context, with: progress)
+            } else {
+                respond(context, with: [
+                    "ok": false,
+                    "errorKind": "stream-lost",
+                    "error": "要約の途中経過が見つかりません。拡張機能の処理が再起動した可能性があります。「再生成」で再試行してください。",
+                ])
+            }
+
         default:
             respond(context, with: ["ok": false, "errorKind": "unknown", "error": "unknown type"])
         }
@@ -1191,12 +1334,17 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
 
         let transcriptLength = transcript.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let requestedStreamId = (message["stream"] as? Bool) == true ? message["streamId"] as? String : nil
+        let streamId = provider == claudeProvider ? requestedStreamId.flatMap {
+            SummaryStreamStore.isValidId($0) ? $0 : nil
+        } : nil
         DebugLogStore.record("summarize-native-start", details: [
             "provider": provider,
             "model": model,
             "transcriptLength": transcriptLength,
+            "stream": streamId != nil,
         ])
-        let done: ([String: Any]) -> Void = { [weak self] result in
+        let finalize: ([String: Any]) -> [String: Any] = { result in
             var result = result
             result["provider"] = provider
             result["model"] = result["model"] ?? model
@@ -1206,19 +1354,36 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 "errorKind": result["errorKind"] ?? "",
                 "httpStatus": result["httpStatus"] ?? "",
                 "apiDurationMs": result["apiDurationMs"] ?? "",
+                "firstTextMs": result["firstTextMs"] ?? "",
                 "queueWaitMs": result["queueWaitMs"] ?? "",
                 "retryAfter": result["retryAfter"] ?? "",
                 "quotaDiagnostics": result["quotaDiagnostics"] ?? [],
             ])
-            self?.respond(context, with: result)
+            return result
         }
         if provider == claudeProvider {
             let thinkingOff = (message["thinking"] as? String) == "off"
-            ClaudeClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
-                                                   thinkingOff: thinkingOff, completion: done)
+            let client = ClaudeClient(apiKey: apiKey)
+            if let streamId {
+                // 途中経過は SummaryStreamStore に溜め、この要求にはすぐ「処理中」を返す。
+                SummaryStreamStore.start(streamId)
+                client.summarize(model: model, prompt: prompt, transcript: transcript, thinkingOff: thinkingOff,
+                                 onText: { SummaryStreamStore.update(streamId, text: $0) }) { result in
+                    SummaryStreamStore.finish(streamId, result: finalize(result))
+                }
+                respond(context, with: ["ok": false, "errorKind": "pending", "streamId": streamId,
+                                        "provider": provider])
+                return
+            }
+            client.summarize(model: model, prompt: prompt, transcript: transcript, thinkingOff: thinkingOff) {
+                [weak self] result in
+                self?.respond(context, with: finalize(result))
+            }
         } else {
-            GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
-                                                   completion: done)
+            GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript) {
+                [weak self] result in
+                self?.respond(context, with: finalize(result))
+            }
         }
     }
 

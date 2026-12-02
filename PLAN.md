@@ -129,7 +129,7 @@ YouTube の明暗テーマと部品に合わせる。デスクトップでは説
 | ID | 要望 | 優先度 | 状態 | 対応ステップ | 備考 |
 |---|---|---|---|---|---|
 | R-001 | Gemini に加えて Claude の API も使えるようにする | 高 | 完了（Chromium系ブラウザーで実 API の要約を利用者が確認。Safari 実機は未確認） | S1 | チャットでの依頼を転記（2026-12-02） |
-| R-002 | Claude で要約表示まで1分以上かかる。最初のトークンまでと完了までの遅延を測り、原因を調べる | 高 | 計画済（計測済み §11.2。Q6 で (c) 両方に決定） | S2・S3 | チャットでの依頼を転記（2026-12-02） |
+| R-002 | Claude で要約表示まで1分以上かかる。最初のトークンまでと完了までの遅延を測り、原因を調べる | 高 | 完了（Chrome で確認。Safari 実機は未確認） | S2・S3 | チャットでの依頼を転記（2026-12-02） |
 
 ---
 
@@ -160,7 +160,7 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 |---|---|---|---|---|
 | S1 | Claude プロバイダーの追加（Rust・Swift・設定画面・エラー表示） | R-001 | 単体テスト・Companion 試験・Chrome 結合試験・Xcode ビルドが通る 【完了】 | 2.0.15 |
 | S2 | Claude の思考の有無を設定で選ぶ（R-002 の対策 b） | R-002 | 思考なしの要求が Haiku・Sonnet とも実 API で成功する 【完了】 | 2.0.16 |
-| S3 | 生成途中の要約を順次表示する（R-002 の対策 a） | R-002 | Chrome で途中表示が出て最終結果に置き換わる。Safari は実機確認待ち | 2.0.17 |
+| S3 | 生成途中の要約を順次表示する（R-002 の対策 a） | R-002 | Chrome で途中表示が出て最終結果に置き換わる 【完了】（Safari は実機確認待ち） | 2.0.17 |
 | 次の候補 | iOS 2系の再検証、Safari 実機回帰、ジョブ状態の永続化、Windows 実機検証 | （引継書） | docs/PROJECT_HANDOFF.md | ― |
 
 ### 8.3 S1 の詳細（v2.0.15）
@@ -178,6 +178,17 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 - Rust・Swift とも、思考を止める指定を `thinking: {type: "disabled"}` → `{type: "between_tools"}` → `output_config.effort: "low"` の順に試す。モデルが受け付けない指定は 400（文言に thinking／effort を含む）で即座に返るので、次の指定で送り直す。
 - 確認: 実際の Rust Companion 経由で、Haiku 5.5・Sonnet 5.5 とも「思考なし」の要約が成功（字幕80行の短い入力。Haiku 約4秒、Sonnet 約10秒）。Swift は Xcode ビルドのみで、Safari での実通信は未確認。
 - 見つけたこと: 構造化出力の JSON は、スキーマのキーの並び（Rust の `serde_json` は既定でアルファベット順に並べ替える）どおりに `conclusion` から書かれる。S3 の途中表示では概要を先に出したいため、S3 でキーの順序を固定する。
+
+### 8.5 S3 の詳細（v2.0.17）
+
+- Claude は常にストリーミング（SSE）で受け取る。本文の増分（`text_delta`）だけを使い、思考の増分は捨てる。200 の後の `error` イベント（過負荷など）と、`stop_reason` が `max_tokens`／`refusal` の場合はエラーにする。
+- JSON のキーの順序を `summary` → `key_points` → `conclusion` → `source_mode` に固定した（Rust は `serde_json` の `preserve_order`、Swift はスキーマを文字列で持って差し込む）。これで途中表示は概要から出る。
+- Chrome: background.js が `connectNative` で Companion と常時接続し、`stream: true` の要求を送る。Companion は 200ms ごとに `{"event":"delta","text":…}` を返し、最後に従来と同じ形の結果を返す。
+- Safari: ネイティブ処理は1要求に1回しか返せないため、`summarize`（`stream: true`、`streamId`）にはすぐ「処理中」を返し、途中経過を `SummaryStreamStore` に溜める。background.js は約0.7秒ごとに `summaryProgress` で取りに行く。拡張のプロセスが途中で終わると `stream-lost` になる（推測。Safari での発生は未確認）。
+- 画面: content.js は要約ジョブの問い合わせ（0.7〜1秒ごと）で `partialText` を受け取り、閉じていない JSON を補って読める所まで、完成時と同じ書式で表示する（末尾に「生成中…」、操作ボタンは完了まで無効）。完了時に最終結果で置き換える。同じ要約に合流した要求にも途中経過を配る。
+- 記録: background.js のログ `native-response` に `firstTextMs`（最初の本文まで）と `totalMs`、Safari の `summarize-native-done` に `firstTextMs` を残す。
+- 確認: Rust（SSE 解析・増分フレームの単体テスト）、途中 JSON の読み取り（190 通りの途中の長さ）、実 API で Companion（Sonnet 思考なしで最初の文字まで 1.8秒）、Chrome の実拡張から Companion・実 API まで通しの試験（`npm run test:streaming-live`。最初の途中経過 3.5秒、完了 6.2秒、9回に分けて受信）、Swift の Claude 受信処理を単体で実 API に通す確認（Haiku 最初の文字まで 1.0〜2.1秒）、実 YouTube ページでの途中表示の見た目。Safari の拡張としての動作は未確認。
+- §11.2 の計測に当てはめた見込み（推測）: 表示が始まるまでの時間は、思考ありの Haiku で 12〜54秒（思考の時間）、思考なしで 2〜4秒。完了までの時間は変わらない。
 
 ---
 
@@ -208,6 +219,7 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| 2.0.17（build 20） | 2026-12-02 | S3: Claude の要約を生成途中から表示（R-002） |
 | 2.0.16（build 19） | 2026-12-02 | S2: Claude の思考の有無を設定で選べるようにした（R-002） |
 | 2.0.15（build 18） | 2026-12-02 | S1: Claude プロバイダーを追加（R-001） |
 | 2.0.14（build 17） | 〜2026-09-30 | 再生値オーバーレイ。以前の履歴は git log と docs/ |
@@ -250,6 +262,8 @@ R-002 の計測（2026-12-02）。動画 `XUFCi01sCM8`（33分47秒、英語字�
 | 2026-12-02 | Safari 版は Swift、Chrome 版は Rust でネイティブ処理が二重実装のため、AI プロバイダーの追加は両方に同じ仕様で入れる必要がある。構造化出力のスキーマもプロンプト側（JS）と合わせて3か所になる | S1・R-001 | 対象外（プロジェクト固有） |
 | 2026-12-02 | Claude の Models API は `capabilities.structured_outputs.supported` を返すため、構造化出力を使うアプリはモデル一覧をこの値で絞り込める。`has_more`／`last_id`→`after_id` でページを送る | S1・R-001 | 候補 |
 | 2026-12-02 | Claude の遅延は思考時間のばらつき（同じ要求で9秒〜53秒）が支配的。思考の内容は応答に表示されない（omitted）が、出力トークンとして数えられ時間もかかる。Gemini との速度比較は、出力の長さと日本語のトークン効率（約2倍差）を揃えないと公平にならない | R-002 | 候補 |
+| 2026-12-02 | 構造化出力の JSON はスキーマのキー順に生成される。`serde_json` は既定でキーをアルファベット順に並べ替え、Swift の `JSONSerialization` は順序を保たないため、途中表示で読ませたい順に出すにはキー順を保つ手段（`preserve_order`・文字列のスキーマ）が要る | S3・R-002 | 候補 |
+| 2026-12-02 | Safari のネイティブ処理（`beginRequest`）は1要求に1回しか返せないので、途中経過はネイティブ側に溜めて拡張から問い合わせる。Chrome は `connectNative` の常時接続で複数回返せる | S3・R-002 | 候補 |
 | 2026-12-02 | 現行 Xcode は `MACOSX_DEPLOYMENT_TARGET = 10.14` を拒否する。確認ビルドは `MACOSX_DEPLOYMENT_TARGET=12.0` をコマンドラインで上書きすると通る（プロジェクト設定は未変更） | S1 | 候補 |
 
 ---

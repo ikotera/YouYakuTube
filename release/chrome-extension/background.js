@@ -17,7 +17,7 @@
 // 標準に近い`browser`へ統一し、プラットフォーム差をこの1行で吸収する。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const BACKGROUND_BUILD = "bg-20261202-claude-provider";
+const BACKGROUND_BUILD = "bg-20261202-streaming";
 const CHROME_NATIVE_HOST = "com.youyakutube.companion";
 const CACHE_SCHEMA_VERSION = "caption-v5";
 const LOG_KEY = "youyaku:logs";
@@ -53,6 +53,9 @@ const DEFAULT_INSTRUCTION = [
 
 // 同じ要約を同時に要求された場合は1回の AI API 呼び出しへまとめる。
 const inFlight = new Map();
+// 生成途中の本文を受け取る関数（キャッシュキーごと）。合流した要求にも途中経過を配る。
+const progressListeners = new Map();
+const latestPartialText = new Map();
 
 // Safari のメッセージ応答時間を超える処理はジョブ化し、content.js がpollする。
 const jobs = new Map();
@@ -122,6 +125,68 @@ function sendNative(message) {
     return extensionUrl.startsWith("chrome-extension://")
         ? browser.runtime.sendNativeMessage(CHROME_NATIVE_HOST, message)
         : browser.runtime.sendNativeMessage(message);
+}
+
+// ---- 生成途中の本文の受け取り --------------------------------------------------
+// Chromeは`connectNative`の常時接続でCompanionから増分を受け取る。Safariの
+// ネイティブ処理は要求ごとに1回しか返せないため、途中経過を溜めてもらい
+// `summaryProgress`で取りに行く。どちらも最後の応答は従来の要約結果と同じ形。
+
+function isChromeExtension() {
+    return typeof browser.runtime.getURL === "function" &&
+        browser.runtime.getURL("").startsWith("chrome-extension://");
+}
+
+function summarizeViaChromePort(message, onText) {
+    return new Promise((resolve, reject) => {
+        let port;
+        try {
+            port = browser.runtime.connectNative(CHROME_NATIVE_HOST);
+        } catch (err) {
+            reject(err);
+            return;
+        }
+        let text = "";
+        let settled = false;
+        port.onMessage.addListener((frame) => {
+            if (frame && frame.event === "delta") {
+                text += typeof frame.text === "string" ? frame.text : "";
+                onText(text);
+                return;
+            }
+            settled = true;
+            resolve(frame);
+            try { port.disconnect(); } catch (_) { /* 既に閉じている */ }
+        });
+        port.onDisconnect.addListener(() => {
+            if (settled) return;
+            settled = true;
+            const reason = browser.runtime.lastError && browser.runtime.lastError.message;
+            const error = new Error(`Local Companionとの接続が切れました${reason ? `: ${reason}` : ""}`);
+            error.errorKind = "native";
+            reject(error);
+        });
+        port.postMessage({ ...message, stream: true });
+    });
+}
+
+async function summarizeViaNativePolling(message, onText) {
+    const streamId = `stream-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let response = await sendNative({ ...message, stream: true, streamId });
+    // 途中経過に対応しないネイティブ処理（Geminiなど）は最初から最終結果を返す。
+    while (response && response.errorKind === "pending" && response.streamId) {
+        if (typeof response.text === "string" && response.text) onText(response.text);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        response = await sendNative({ type: "summaryProgress", streamId: response.streamId });
+    }
+    return response;
+}
+
+function sendNativeSummary(message, onText) {
+    if (isChromeExtension() && typeof browser.runtime.connectNative === "function") {
+        return summarizeViaChromePort(message, onText);
+    }
+    return summarizeViaNativePolling(message, onText);
 }
 
 // 字幕・プロンプト・タイトルが変われば必ず別キャッシュになる決定的fingerprint。
@@ -450,7 +515,7 @@ function normalizeTranscript(request) {
     };
 }
 
-async function summarize(request) {
+async function summarize(request, onProgress) {
     const cfg = await loadConfig();
     const captions = normalizeTranscript(request);
     const compressionRatio = normalizeCompressionRatio(
@@ -509,6 +574,10 @@ async function summarize(request) {
     }
 
     if (inFlight.has(key)) {
+        if (onProgress) {
+            progressListeners.get(key)?.add(onProgress);
+            if (latestPartialText.has(key)) onProgress(latestPartialText.get(key));
+        }
         await appendLog({
             source: "background",
             event: "inflight-join",
@@ -519,6 +588,15 @@ async function summarize(request) {
         return inFlight.get(key);
     }
 
+    progressListeners.set(key, new Set(onProgress ? [onProgress] : []));
+    const nativeTiming = { startedAt: Date.now(), firstTextMs: null };
+    const onText = (text) => {
+        if (nativeTiming.firstTextMs == null) nativeTiming.firstTextMs = Date.now() - nativeTiming.startedAt;
+        latestPartialText.set(key, text);
+        for (const listener of progressListeners.get(key) || []) {
+            try { listener(text); } catch (_) { /* 表示側の失敗で要約を止めない */ }
+        }
+    };
     const task = (async () => {
         let response;
         try {
@@ -537,14 +615,15 @@ async function summarize(request) {
                     targetCharacters: lengthPlan.targetCharacters,
                 },
             });
-            response = await withBackgroundDeadline(sendNative({
+            nativeTiming.startedAt = Date.now();
+            response = await withBackgroundDeadline(sendNativeSummary({
                 type: "summarize",
                 provider: cfg.aiProvider,
                 model: cfg.aiModel,
                 prompt: buildPrompt(cfg, request.title || "", lengthPlan),
                 transcript: captions.transcript,
                 thinking: thinkingSetting(cfg),
-            }), 450000, "ネイティブ要約処理");
+            }, onText), 450000, "ネイティブ要約処理");
         } catch (err) {
             response = { ok: false, errorKind: err?.errorKind || "native", error: String(err) };
         }
@@ -561,6 +640,9 @@ async function summarize(request) {
                 retryAfter: response && response.retryAfter,
                 quotaResetAt: response && response.quotaResetAt,
                 queueWaitMs: response && response.queueWaitMs,
+                // 遅延の切り分け用。最初の本文が届くまでと、完了までの時間。
+                firstTextMs: nativeTiming.firstTextMs,
+                totalMs: Date.now() - nativeTiming.startedAt,
                 nativeBuild: response && response.nativeBuild,
                 sourceCharacters: lengthPlan.sourceCharacters,
                 targetCharacters: lengthPlan.targetCharacters,
@@ -601,6 +683,8 @@ async function summarize(request) {
         return await task;
     } finally {
         inFlight.delete(key);
+        progressListeners.delete(key);
+        latestPartialText.delete(key);
     }
 }
 
@@ -634,7 +718,10 @@ function startSummaryJob(request) {
         },
     });
 
-    summarize(request)
+    summarize(request, (text) => {
+        const job = jobs.get(jobId);
+        if (job && job.status === "pending") job.partialText = text;
+    })
         .then((result) => finishJob(jobId, startedAt, request, result))
         .catch((err) => finishJob(jobId, startedAt, request, {
             ok: false,
@@ -703,6 +790,8 @@ function getSummaryJob(jobId) {
             ok: false,
             errorKind: "pending",
             jobId,
+            // 生成途中の本文（JSONの途中まで）。表示側が読める所まで描画する。
+            partialText: job.partialText || "",
             backgroundBuild: BACKGROUND_BUILD,
         });
     }

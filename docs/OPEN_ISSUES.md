@@ -2,6 +2,12 @@
 
 最終更新: 2026-09-30
 
+## 思考の設定と生成途中の表示のSafari確認（v2.0.16〜2.0.17）
+
+- 設定画面の「Claudeの思考」を「なし」にして要約が成功すること（Sonnet では `disabled` が拒否され `between_tools` で送り直す）を Safari で確認する。
+- 要約が生成途中から表示され、完了時に最終結果へ置き換わること、要約中に動画を切り替えても旧動画の途中経過が出ないことを Safari で確認する。Safari はネイティブ側に途中経過を溜めて問い合わせる方式で、拡張のプロセスが途中で終わると `stream-lost`（「要約の途中経過が見つかりません」）になる。発生した場合はデバッグログの `summarize-native-start`／`summarize-native-done` を採取する。
+- Chrome では実拡張から Companion・実 Claude API まで通しで確認済み（`npm run test:streaming-live`）。
+
 ## Claudeプロバイダーの実通信とSafari確認（v2.0.15）
 
 - Gemini に加えて Anthropic Claude（Messages API、構造化出力）を選べるようにした。Rust 単体試験、Companion の実行ファイル試験、Chrome＋Companion の結合試験（プロバイダー一覧に `claude` が出ること）、macOS／iOS Simulator 向け Xcode ビルドは通過。

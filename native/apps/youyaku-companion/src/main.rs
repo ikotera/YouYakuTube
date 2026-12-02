@@ -3,7 +3,10 @@
 //! Chromeが必要時にこの実行ファイルを起動する。ローカルポートは開かず、
 //! 4バイト長＋JSONの標準入出力だけで拡張機能と通信する。
 
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 use youyaku_core::{ProviderError, ProviderRegistry, Reasoning, SummaryRequest};
@@ -14,6 +17,8 @@ use youyaku_secrets::{OsSecretStore, SecretStore};
 
 const NATIVE_BUILD: &str = concat!("companion-", env!("CARGO_PKG_VERSION"));
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
+/// 途中経過のフレームを送る最短間隔。細かすぎると拡張側の再描画が増える。
+const DELTA_INTERVAL: Duration = Duration::from_millis(200);
 
 fn main() {
     if std::env::args().any(|argument| argument == "--version") {
@@ -72,7 +77,35 @@ fn run_native_loop<R: Read, W: Write>(
 ) -> Result<(), String> {
     while let Some(message) = read_message(&mut input)? {
         let request_id = message.request_id().map(str::to_owned);
-        let response = handle_request(message, registry, secrets);
+        let streaming = matches!(&message, HostRequest::Summarize { stream: true, .. });
+        // 生成途中の本文は増分のまま溜め、DELTA_INTERVALごとにまとめて送る。
+        let mut pending = String::new();
+        let mut last_flush = Instant::now();
+        let mut write_error: Option<String> = None;
+        let response = {
+            let mut on_text = |delta: &str| {
+                if !streaming || write_error.is_some() {
+                    return;
+                }
+                pending.push_str(delta);
+                if last_flush.elapsed() >= DELTA_INTERVAL {
+                    if let Err(error) =
+                        write_message(&mut output, delta_frame(&pending, request_id.as_deref()))
+                    {
+                        write_error = Some(error);
+                    }
+                    pending.clear();
+                    last_flush = Instant::now();
+                }
+            };
+            handle_request(message, registry, secrets, &mut on_text)
+        };
+        if let Some(error) = write_error {
+            return Err(error);
+        }
+        if !pending.is_empty() {
+            write_message(&mut output, delta_frame(&pending, request_id.as_deref()))?;
+        }
         write_message(
             &mut output,
             attach_metadata(response, request_id.as_deref()),
@@ -81,10 +114,19 @@ fn run_native_loop<R: Read, W: Write>(
     Ok(())
 }
 
+fn delta_frame(text: &str, request_id: Option<&str>) -> Value {
+    let mut frame = json!({ "event": "delta", "text": text });
+    if let Some(request_id) = request_id {
+        frame["requestId"] = json!(request_id);
+    }
+    frame
+}
+
 fn handle_request(
     request: HostRequest,
     registry: &ProviderRegistry,
     secrets: &dyn SecretStore,
+    on_text: &mut dyn FnMut(&str),
 ) -> Value {
     match request {
         HostRequest::Ping { .. } => json!({
@@ -179,7 +221,7 @@ fn handle_request(
                 transcript,
                 reasoning: Reasoning::from_setting(thinking.as_deref()),
             };
-            match provider.summarize(&summary_request, &credential) {
+            match provider.summarize_stream(&summary_request, &credential, on_text) {
                 Ok(response) => json!({
                     "ok": true,
                     "provider": provider_id,
@@ -296,6 +338,7 @@ mod tests {
             },
             &registry,
             &secrets,
+            &mut |_| {},
         );
         assert_eq!(set["ok"], true);
         let gemini = handle_request(
@@ -305,6 +348,7 @@ mod tests {
             },
             &registry,
             &secrets,
+            &mut |_| {},
         );
         assert_eq!(gemini["hasCredential"], false);
         let claude = handle_request(
@@ -314,6 +358,7 @@ mod tests {
             },
             &registry,
             &secrets,
+            &mut |_| {},
         );
         assert_eq!(claude["hasCredential"], true);
     }
@@ -330,6 +375,7 @@ mod tests {
             },
             &registry,
             &secrets,
+            &mut |_| {},
         );
         assert_eq!(set["ok"], true);
 
@@ -340,9 +386,102 @@ mod tests {
             },
             &registry,
             &secrets,
+            &mut |_| {},
         );
         assert_eq!(status["hasCredential"], true);
         assert!(!status.to_string().contains("not-a-real-key"));
+    }
+
+    struct StreamingEcho;
+
+    impl youyaku_core::AiProvider for StreamingEcho {
+        fn descriptor(&self) -> youyaku_core::ProviderDescriptor {
+            youyaku_core::ProviderDescriptor {
+                id: "echo".into(),
+                display_name: "Echo".into(),
+                default_model: "echo-1".into(),
+                credential_label: "Token".into(),
+            }
+        }
+
+        fn summarize(
+            &self,
+            request: &SummaryRequest,
+            _credential: &str,
+        ) -> Result<youyaku_core::SummaryResponse, ProviderError> {
+            Ok(youyaku_core::SummaryResponse {
+                text: request.transcript.clone(),
+            })
+        }
+
+        fn summarize_stream(
+            &self,
+            request: &SummaryRequest,
+            credential: &str,
+            on_text: &mut dyn FnMut(&str),
+        ) -> Result<youyaku_core::SummaryResponse, ProviderError> {
+            let (head, tail) = request.transcript.split_at(3);
+            on_text(head);
+            on_text(tail);
+            self.summarize(request, credential)
+        }
+    }
+
+    fn decode_frames(mut bytes: &[u8]) -> Vec<Value> {
+        let mut frames = Vec::new();
+        while bytes.len() >= 4 {
+            let length = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+            frames.push(serde_json::from_slice(&bytes[4..4 + length]).unwrap());
+            bytes = &bytes[4 + length..];
+        }
+        frames
+    }
+
+    #[test]
+    fn streaming_summary_sends_deltas_before_final_response() {
+        let mut registry = ProviderRegistry::default();
+        registry.register(StreamingEcho);
+        let secrets = MemorySecrets::default();
+        secrets.set("echo", "token").unwrap();
+        let request = br#"{"type":"summarize","provider":"echo","model":"m","prompt":"p","transcript":"abcdef","stream":true,"requestId":"s1"}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(request.len() as u32).to_le_bytes());
+        framed.extend_from_slice(request);
+        let mut output = Vec::new();
+        run_native_loop(framed.as_slice(), &mut output, &registry, &secrets).unwrap();
+
+        let frames = decode_frames(&output);
+        let (last, deltas) = frames.split_last().unwrap();
+        assert!(!deltas.is_empty());
+        let streamed: String = deltas
+            .iter()
+            .inspect(|frame| {
+                assert_eq!(frame["event"], "delta");
+                assert_eq!(frame["requestId"], "s1");
+            })
+            .map(|frame| frame["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(streamed, "abcdef");
+        assert_eq!(last["ok"], true);
+        assert_eq!(last["text"], "abcdef");
+        assert_eq!(last["requestId"], "s1");
+    }
+
+    #[test]
+    fn non_streaming_summary_sends_only_final_response() {
+        let mut registry = ProviderRegistry::default();
+        registry.register(StreamingEcho);
+        let secrets = MemorySecrets::default();
+        secrets.set("echo", "token").unwrap();
+        let request = br#"{"type":"summarize","provider":"echo","model":"m","prompt":"p","transcript":"abcdef"}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(request.len() as u32).to_le_bytes());
+        framed.extend_from_slice(request);
+        let mut output = Vec::new();
+        run_native_loop(framed.as_slice(), &mut output, &registry, &secrets).unwrap();
+        let frames = decode_frames(&output);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["text"], "abcdef");
     }
 
     #[test]

@@ -1621,6 +1621,7 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -2269,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-companion"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "serde_json",
  "youyaku-core",
@@ -2281,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-core"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "serde",
  "thiserror",
@@ -2289,7 +2290,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-protocol"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "serde",
  "serde_json",
@@ -2298,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-provider-claude"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "reqwest",
  "serde",
@@ -2308,7 +2309,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-provider-gemini"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "reqwest",
  "serde",
@@ -2318,7 +2319,7 @@ dependencies = [
 
 [[package]]
 name = "youyaku-secrets"
-version = "2.0.16"
+version = "2.0.17"
 dependencies = [
  "keyring",
  "thiserror",
