@@ -8,10 +8,16 @@
 
 import Foundation
 import SafariServices
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+import CoreText
 import Security
 import os.log
 
-private let nativeBuild = "native-20261202-streaming"
+private let nativeBuild = "native-20261202-font-list"
 private let defaultAIProvider = "gemini"
 private let defaultGeminiModel = "gemini-3.5-flash-lite"
 private let claudeProvider = "claude"
@@ -1166,6 +1172,27 @@ enum DebugLogStore {
     }
 }
 
+// MARK: - インストール済みフォント
+
+/// 設定画面の「文字の表示」で選べるよう、OSのフォントファミリー名を返す。
+/// Safariのページは利用者がインストールしたフォント（/System 以外）を使えないため、
+/// その区別を `userInstalled` で返す。フォントのファイル名や場所は返さない。
+enum InstalledFonts {
+    static func list() -> [[String: Any]] {
+        #if os(macOS)
+        let families = NSFontManager.shared.availableFontFamilies
+        return families.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { family in
+            let postScript = (NSFontManager.shared.availableMembers(ofFontFamily: family)?.first?.first as? String) ?? family
+            let descriptor = CTFontDescriptorCreateWithNameAndSize(postScript as CFString, 12)
+            let url = CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute) as? URL
+            return ["family": family, "userInstalled": !(url?.path.hasPrefix("/System/") ?? true)]
+        }
+        #else
+        return UIFont.familyNames.sorted().map { ["family": $0, "userInstalled": false] }
+        #endif
+    }
+}
+
 // MARK: - 拡張ハンドラ
 
 class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
@@ -1294,6 +1321,9 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
         case "summarize":
             handleSummarize(message, context: context)
+
+        case "listFonts":
+            respond(context, with: ["ok": true, "fonts": InstalledFonts.list()])
 
         case "summaryProgress":
             let streamId = message["streamId"] as? String ?? ""

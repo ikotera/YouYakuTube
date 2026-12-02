@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20261202-live-chat-layout";
+const DEV_BUILD = "dev-20261202-live-chat-safari";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -2921,7 +2921,10 @@ const playbackControls = (() => {
     // シアターモードのライブ配信では、YouTubeがチャットを画面右端に固定し（上端から下端まで）、
     // #columns の右側にチャット幅の余白を取る。動画固定中にそのままにすると、チャットの上半分が
     // 動画の裏に隠れ、下半分がコメント・要約の領域に重なる。チャットを動画の下へ収め、
-    // コメント側の領域をチャットの左までにする（幅はチャットの実測値）。
+    // コメント側の本文をチャットの左までにする（幅はチャットの実測値）。
+    // チャットは #columns の子孫なので、#columns 自体は全幅のまま右余白で場所を空ける。
+    // #columns の幅を縮めると、Safariではスクロールする祖先の外にある固定要素（チャット）が
+    // 切り取られ、中身が空白になる（v2.0.18で利用者が報告。Chromeでは起きない。原因は推定）。
     function updateSideChat() {
         const chat = watch?.querySelector("#chat-container > ytd-live-chat-frame#chat");
         const style = chat && getComputedStyle(chat);
@@ -2929,7 +2932,21 @@ const playbackControls = (() => {
             style.position === "fixed" && style.display !== "none" && !chat.hidden
             ? Math.round(chat.getBoundingClientRect().width) : 0;
         document.documentElement.style.setProperty("--youyaku-side-chat-width", `${width}px`);
+        const changed = document.documentElement.classList.contains(SIDE_CHAT_CLASS) !== width > 0;
         document.documentElement.classList.toggle(SIDE_CHAT_CLASS, width > 0);
+        if (changed && width > 0) {
+            // Safari実機での表示不具合を後から調べられるよう、配置だけを記録する（チャット本文は読まない）。
+            requestAnimationFrame(() => {
+                const rect = (element) => {
+                    const box = element?.getBoundingClientRect();
+                    return box ? [Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)] : null;
+                };
+                logEvent("live-chat-layout", {
+                    chat: rect(chat), iframe: rect(chat.querySelector("iframe")),
+                    columns: rect(watch?.querySelector("#columns")), primary: rect(watch?.querySelector("#primary")),
+                });
+            });
+        }
     }
 
     function updateSplit() {
@@ -3161,7 +3178,7 @@ const playbackControls = (() => {
 #movie_player > #${OVERLAY_ID}.is-visible { opacity:1; }
 html.${SPLIT_CLASS}, html.${SPLIT_CLASS} body { overflow:hidden !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy #columns { position:fixed !important; top:calc(var(--youyaku-player-top) + var(--youyaku-player-height)) !important; bottom:0 !important; left:0 !important; width:100% !important; max-width:none !important; height:auto !important; min-height:0 !important; overflow-y:auto !important; overflow-x:hidden !important; overscroll-behavior-y:contain; }
-html.${SPLIT_CLASS}.${SIDE_CHAT_CLASS} ytd-watch-flexy #columns { right:var(--youyaku-side-chat-width) !important; width:auto !important; padding-right:0 !important; }
+html.${SPLIT_CLASS}.${SIDE_CHAT_CLASS} ytd-watch-flexy #columns { right:0 !important; width:auto !important; box-sizing:border-box !important; padding-right:var(--youyaku-side-chat-width) !important; }
 html.${SPLIT_CLASS}.${SIDE_CHAT_CLASS} ytd-watch-flexy #chat-container > ytd-live-chat-frame#chat { top:calc(var(--youyaku-player-top) + var(--youyaku-player-height)) !important; bottom:0 !important; height:auto !important; max-height:none !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy #player, html.${SPLIT_CLASS} ytd-watch-flexy #full-bleed-container { height:0 !important; min-height:0 !important; padding:0 !important; }
 html.${SPLIT_CLASS} ytd-watch-flexy .${FIXED_HOST_CLASS} { display:block !important; position:fixed !important; top:var(--youyaku-player-top) !important; left:0 !important; width:100vw !important; height:var(--youyaku-player-height) !important; min-height:0 !important; max-height:none !important; max-width:none !important; z-index:2000 !important; border-radius:0 !important; background:#000 !important; }

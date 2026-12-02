@@ -15,7 +15,18 @@
     if (!globalThis.browser?.storage?.local) return;
 
     const STYLE_ID = "youyakutube-font-override";
-    const KEYS = ["fontOverrideEnabled", "fontOverrideFamily", "fontOverrideSize", "fontOverrideExcludedSites"];
+    const KEYS = ["fontOverrideEnabled", "fontOverrideFamily", "fontOverrideSize", "fontOverrideTextStroke",
+        "fontOverrideExcludedSites"];
+    // Safariのページは利用者がインストールしたフォントを使えないため、拡張に同梱した
+    // フォントは @font-face で読み込ませる（ファイルはXcodeのビルド時に
+    // scripts/bundle-local-font.sh がコピーする。リポジトリには含めない）。
+    // Chromeはインストール済みフォントをそのまま使えるので同梱しない。
+    const BUNDLED_FONTS = {
+        "fot-budo std": "FOT-BudoStd-L.otf",
+        "fot-budo std w8": "FOT-BudoStd-L-W8.otf",
+        "fot-budo std w12": "FOT-BudoStd-L-W12.otf",
+        "fot-budo std w15": "FOT-BudoStd-L-W15.otf",
+    };
     const MIN_SIZE = 8;
     const MAX_SIZE = 48;
     const GENERIC_FAMILIES = new Set([
@@ -51,6 +62,22 @@
             .join(", ");
     }
 
+    // Dark Reader と同じ 0〜1px（0.1刻み）。文字の輪郭を太らせて読みやすくする。
+    function strokeCss(value) {
+        const parsed = Math.round(Number(value) * 10) / 10;
+        return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? `${parsed}px` : "";
+    }
+
+    function bundledFontFaces(familyValue, getUrl) {
+        if (!getUrl) return "";
+        return String(familyValue || "")
+            .split(",")
+            .map((name) => name.trim().replace(/^["']|["']$/g, "").trim())
+            .filter((name) => BUNDLED_FONTS[name.toLowerCase()] && !/[;{}<>\\\n\r"]/.test(name))
+            .map((name) => `@font-face { font-family: "${name}"; src: url("${getUrl(`fonts/${BUNDLED_FONTS[name.toLowerCase()]}`)}"), local("${name}"); }`)
+            .join("\n");
+    }
+
     function sizeCss(value) {
         const parsed = Math.round(Number(value));
         return Number.isFinite(parsed) && parsed >= MIN_SIZE && parsed <= MAX_SIZE ? `${parsed}px` : "";
@@ -66,22 +93,37 @@
             .some((site) => host === site || host.endsWith(`.${site}`));
     }
 
-    function buildCss(settings) {
+    function buildCss(settings, getUrl) {
         if (!settings.fontOverrideEnabled || siteExcluded(settings.fontOverrideExcludedSites, location.hostname)) {
             return "";
         }
         const family = familyCss(settings.fontOverrideFamily);
         const size = sizeCss(settings.fontOverrideSize);
-        if (!family && !size) return "";
+        const stroke = strokeCss(settings.fontOverrideTextStroke);
+        if (!family && !size && !stroke) return "";
         const declarations = [
             family ? `font-family: ${family} !important;` : "",
             size ? `font-size: ${size} !important;` : "",
+            stroke ? `-webkit-text-stroke: ${stroke} !important; text-stroke: ${stroke} !important;` : "",
         ].filter(Boolean).join(" ");
-        return `*:not(${EXCLUDED_SELECTORS.join(", ")}) { ${declarations} }`;
+        const faces = family ? bundledFontFaces(settings.fontOverrideFamily, getUrl) : "";
+        return `${faces ? `${faces}\n` : ""}*:not(${EXCLUDED_SELECTORS.join(", ")}) { ${declarations} }`;
     }
 
+    // Safariでだけ同梱フォントのURLを使う（Chromeの拡張URLは chrome-extension:）。
+    const bundledUrl = (() => {
+        const getUrl = browser.runtime?.getURL;
+        if (typeof getUrl !== "function") return null;
+        try {
+            return getUrl.call(browser.runtime, "").startsWith("chrome-extension://")
+                ? null : (path) => getUrl.call(browser.runtime, path);
+        } catch (_) {
+            return null;
+        }
+    })();
+
     function apply(settings) {
-        const css = buildCss(settings);
+        const css = buildCss(settings, bundledUrl);
         let style = document.getElementById(STYLE_ID);
         if (!css) {
             style?.remove();
@@ -117,5 +159,5 @@
     load();
 
     // 単体試験用。ページには公開しない（content script の独立した実行環境に置く）。
-    globalThis.__youyakuFontOverride = { familyCss, sizeCss, siteExcluded, buildCss };
+    globalThis.__youyakuFontOverride = { familyCss, sizeCss, strokeCss, siteExcluded, buildCss, BUNDLED_FONTS };
 })();

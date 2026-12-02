@@ -36,6 +36,18 @@ function unitTests() {
     assert.equal(api.siteExcluded("https://github.com/foo\n*.wikipedia.org", "ja.wikipedia.org"), true);
     assert.equal(api.siteExcluded("example.com", "notexample.com"), false);
 
+    assert.equal(api.strokeCss(0.3), "0.3px");
+    assert.equal(api.strokeCss(0), "");
+    assert.equal(api.strokeCss(2), "");
+    const strokeOnly = api.buildCss({ fontOverrideEnabled: true, fontOverrideTextStroke: 0.5 });
+    assert.match(strokeOnly, /-webkit-text-stroke: 0\.5px !important;/);
+    assert.doesNotMatch(strokeOnly, /font-family/);
+    // Safari（同梱フォントのURLがある）では FOT-Budo Std に @font-face を付け、それ以外には付けない。
+    const getUrl = (p) => `safari-web-extension://id/${p}`;
+    const budo = api.buildCss({ fontOverrideEnabled: true, fontOverrideFamily: "FOT-Budo Std W12, Menlo" }, getUrl);
+    assert.match(budo, /^@font-face \{ font-family: "FOT-Budo Std W12"; src: url\("safari-web-extension:\/\/id\/fonts\/FOT-BudoStd-L-W12\.otf"\), local\("FOT-Budo Std W12"\); \}/);
+    assert.equal((budo.match(/@font-face/g) || []).length, 1);
+    assert.doesNotMatch(api.buildCss({ fontOverrideEnabled: true, fontOverrideFamily: "FOT-Budo Std" }), /@font-face/);
     const css = api.buildCss({ fontOverrideEnabled: true, fontOverrideFamily: "Courier New", fontOverrideSize: 20 });
     assert.match(css, /^\*:not\(.*\[class\*="icon"\].*\) \{ font-family: "Courier New" !important; font-size: 20px !important; \}$/);
     assert.equal(api.buildCss({ fontOverrideEnabled: false, fontOverrideFamily: "Courier New" }), "");
@@ -61,7 +73,8 @@ function browserTest() {
         fs.writeFileSync(path.join(dir, "font.js"), source);
         // 設定の書き換えは拡張のページから行う。最初は有効・Courier New・20px。
         fs.writeFileSync(path.join(dir, "bg.js"), `chrome.storage.local.set({ fontOverrideEnabled: true,
-            fontOverrideFamily: "Courier New, monospace", fontOverrideSize: 20, fontOverrideExcludedSites: "" });`);
+            fontOverrideFamily: "Courier New, monospace", fontOverrideSize: 20, fontOverrideTextStroke: 0.4,
+            fontOverrideExcludedSites: "" });`);
         fs.writeFileSync(path.join(dir, "options.html"), "<!doctype html><title>options</title>");
         fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({
             manifest_version: 3, name: "font override fixture", version: "1.0",
@@ -75,7 +88,7 @@ function browserTest() {
             document.body.insertAdjacentHTML('beforeend', '<h1 id="t-h1">見出し</h1><p id="t-text">本文</p><i id="t-icon" class="fa fa-home">x</i><code id="t-code">code</code>');
             const s = (id) => getComputedStyle(document.getElementById(id));
             return { h1: s('t-h1').fontFamily, h1Size: s('t-h1').fontSize,
-                text: s('t-text').fontFamily, textSize: s('t-text').fontSize, icon: s('t-icon').fontFamily, code: s('t-code').fontFamily,
+                text: s('t-text').fontFamily, textSize: s('t-text').fontSize, stroke: s('t-text').webkitTextStrokeWidth, icon: s('t-icon').fontFamily, code: s('t-code').fontFamily,
                 styleIsLast: document.documentElement.lastElementChild.id === 'youyakutube-font-override' };
         })()`;
         const on = evaluate(probe);
@@ -83,6 +96,7 @@ function browserTest() {
         assert.match(on.h1, /^"?Courier New"?, monospace$/);
         assert.equal(on.h1Size, "20px");
         assert.equal(on.textSize, "20px");
+        assert.equal(on.stroke, "0.4px");
         // アイコンフォントはページ側の指定（.fa）を保つ。
         assert.equal(on.icon, "IconFontTest");
         assert.doesNotMatch(on.code, /Courier New/);

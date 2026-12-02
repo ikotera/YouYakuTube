@@ -27,17 +27,21 @@ function buildChromeExtension(destination, { chromeStore = false } = {}) {
     // Chrome Web Storeへ提出するときだけ公開鍵を除き、Storeが割り当てるIDを使う。
     if (!chromeStore) manifest.key = developmentPublicKey;
 
-    // FOT-Budoはライセンス上リポジトリへ同梱しない。ファイルが無い生成物では
-    // フォントだけを公開資産一覧から外す。ロゴなど他の公開資産は保持する。
-    const font = path.join(destination, "fonts", "FOT-BudoStd-L.otf");
-    if (!fs.existsSync(font) && Array.isArray(manifest.web_accessible_resources)) {
+    // FOT-Budoはライセンス上リポジトリへ同梱しない。ファイルが無いフォントだけを
+    // 公開資産一覧から外す。ロゴなど他の公開資産は保持する。
+    if (Array.isArray(manifest.web_accessible_resources)) {
         manifest.web_accessible_resources = manifest.web_accessible_resources
             .map(entry => ({
                 ...entry,
-                resources: entry.resources.filter(resource => resource !== "fonts/FOT-BudoStd-L.otf"),
+                resources: entry.resources.filter(resource =>
+                    !resource.startsWith("fonts/") || fs.existsSync(path.join(destination, resource))),
             }))
             .filter(entry => entry.resources.length > 0);
     }
+
+    // 「文字の表示」でインストール済みフォントの一覧を出すため（Chrome・Edgeだけの権限。
+    // Safariは同じ一覧をネイティブ処理から受け取る）。
+    manifest.permissions = [...new Set([...(manifest.permissions || []), "fontSettings"])];
 
     fs.writeFileSync(
         path.join(destination, "manifest.json"),

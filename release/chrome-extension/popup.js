@@ -34,6 +34,7 @@ const DEFAULTS = {
     fontOverrideEnabled: false,
     fontOverrideFamily: "",
     fontOverrideSize: 0,
+    fontOverrideTextStroke: 0,
     fontOverrideExcludedSites: "",
 };
 
@@ -224,6 +225,7 @@ async function loadSettings() {
     $("font-override-family").value = cfg.fontOverrideFamily || "";
     $("font-override-size").value = String(normalizedFontSize(cfg.fontOverrideSize));
     $("font-override-excluded").value = cfg.fontOverrideExcludedSites || "";
+    $("font-override-stroke").value = String(normalizedTextStroke(cfg.fontOverrideTextStroke));
     updateFontPreview();
     // 廃止した詳細要約用設定は、新しい圧縮率方式で誤用しないよう削除する。
     await browser.storage.local.remove("customDetailPrompt");
@@ -251,12 +253,59 @@ function normalizedFontSize(value) {
     return Math.min(48, Math.max(8, parsed));
 }
 
-// 入力中のフォント・サイズで見本を描画する。実際のページへの適用はfont.jsが行う。
+// Dark Reader と同じ 0〜1px、0.1刻み。
+function normalizedTextStroke(value) {
+    const parsed = Math.round(Number(value) * 10) / 10;
+    return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0;
+}
+
+// 入力中のフォント・サイズ・輪郭で見本を描画する。実際のページへの適用はfont.jsが行う。
 function updateFontPreview() {
     const preview = $("font-override-preview");
     preview.style.fontFamily = $("font-override-family").value.replace(/[;{}<>\\]/g, "") || "";
     const size = normalizedFontSize($("font-override-size").value);
     preview.style.fontSize = size ? `${size}px` : "";
+    const stroke = normalizedTextStroke($("font-override-stroke").value);
+    $("font-override-stroke-value").textContent = String(stroke);
+    preview.style.webkitTextStroke = stroke ? `${stroke}px` : "";
+}
+
+// Safariのページで表示できる、拡張に同梱するフォント（font.jsのBUNDLED_FONTSと同じ）。
+const BUNDLED_FONT_FAMILIES = new Set(["fot-budo std", "fot-budo std w8", "fot-budo std w12", "fot-budo std w15"]);
+
+// インストール済みフォントの一覧を作る。Chrome・EdgeはfontSettings、Safariはネイティブ処理から受け取る。
+// Safariのページは利用者がインストールしたフォントを使えないため、同梱していないものは印を付ける。
+async function loadInstalledFonts() {
+    let fonts = [];
+    let safari = false;
+    if (browser.fontSettings?.getFontList) {
+        fonts = await new Promise((resolve) => browser.fontSettings.getFontList((list) =>
+            resolve((list || []).map((font) => ({ family: font.fontId || font.displayName, userInstalled: false })))));
+    } else {
+        safari = true;
+        const response = await sendNative({ type: "listFonts" }, 8000);
+        if (response && response.ok && Array.isArray(response.fonts)) {
+            fonts = response.fonts.filter((font) => font && typeof font.family === "string" && font.family);
+        }
+    }
+    const picker = $("font-family-picker");
+    if (!fonts.length) {
+        picker.replaceChildren(new Option("一覧を取得できません（フォント名を直接入力してください）", ""));
+        return;
+    }
+    const options = [new Option(`選んでください（${fonts.length}件）`, "")];
+    let unavailable = 0;
+    for (const font of fonts) {
+        const blocked = safari && font.userInstalled && !BUNDLED_FONT_FAMILIES.has(font.family.toLowerCase());
+        if (blocked) unavailable++;
+        const option = new Option(blocked ? `${font.family}（Safariのページでは表示不可）` : font.family, font.family);
+        option.style.fontFamily = `"${font.family.replace(/"/g, "")}"`;
+        options.push(option);
+    }
+    picker.replaceChildren(...options);
+    setStatus($("font-list-status"), safari && unavailable
+        ? `Safariは、利用者が追加インストールしたフォントをWebページで使えません（${unavailable}件）。FOT-Budo Stdは拡張に同梱しているため使えます。`
+        : "", "");
 }
 
 function normalizedCompressionRatio() {
@@ -307,6 +356,7 @@ async function saveSettings() {
         fontOverrideEnabled: $("font-override-enabled").checked,
         fontOverrideFamily: $("font-override-family").value.trim().slice(0, 300),
         fontOverrideSize: normalizedFontSize($("font-override-size").value),
+        fontOverrideTextStroke: normalizedTextStroke($("font-override-stroke").value),
         fontOverrideExcludedSites: $("font-override-excluded").value.trim().slice(0, 2000),
     };
     $("font-override-size").value = String(settings.fontOverrideSize);
@@ -406,6 +456,13 @@ async function init() {
     $("compression-ratio").addEventListener("input", updateCompressionHelp);
     $("font-override-family").addEventListener("input", updateFontPreview);
     $("font-override-size").addEventListener("input", updateFontPreview);
+    $("font-override-stroke").addEventListener("input", updateFontPreview);
+    $("font-family-picker").addEventListener("change", (event) => {
+        if (!event.target.value) return;
+        $("font-override-family").value = event.target.value;
+        updateFontPreview();
+    });
+    void loadInstalledFonts();
 
     $("clear-cache").addEventListener("click", async () => {
         const res = await browser.runtime.sendMessage({ type: "clearCache" });

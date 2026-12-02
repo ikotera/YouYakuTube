@@ -33,7 +33,7 @@ const RECTS = `(() => {
     const flexy = document.querySelector('ytd-watch-flexy');
     return { split: document.documentElement.classList.contains('youyaku-split-view'),
         expanded: flexy.hasAttribute('live-chat-present-and-expanded'),
-        host: r('.youyaku-fixed-player-host'), columns: r('ytd-watch-flexy #columns'),
+        host: r('.youyaku-fixed-player-host'), columns: r('ytd-watch-flexy #columns'), primary: r('ytd-watch-flexy #primary'),
         chat: r('ytd-live-chat-frame#chat'), innerWidth };
 })()`;
 
@@ -67,8 +67,12 @@ importScripts('background.js');`);
     console.log(`chat open: ${JSON.stringify(open)}`);
     assert.ok(open.chat && open.chat.width > 0, "チャットが表示されていること");
     assert.ok(open.chat.top >= open.host.bottom - 1, "チャットが動画の下から始まること");
-    assert.ok(open.columns.right <= open.chat.left + 1, "コメント・要約の領域がチャットの左で終わること");
+    assert.ok(open.primary.right <= open.chat.left + 1, "コメント・要約の本文がチャットの左で終わること");
     assert.ok(open.columns.right <= open.innerWidth + 1, "コメント・要約の領域が画面外へはみ出さないこと");
+    // Safariではスクロールする祖先（#columns）の外にある固定要素が切り取られて空白になるため、
+    // チャットの範囲が #columns の箱の内側に収まっていること（v2.0.18の不具合の回帰防止）。
+    assert.ok(open.columns.left <= open.chat.left + 1 && open.columns.right >= open.chat.right - 1 &&
+        open.columns.top <= open.chat.top + 1, "チャットが #columns の箱の内側にあること");
 
     const closed = evaluate(`(() => { const frame = document.querySelector('ytd-live-chat-frame#chat iframe');
         const button = frame?.contentDocument?.querySelector('#close-button button, button[aria-label*="Close"], button[aria-label*="閉じる"]');

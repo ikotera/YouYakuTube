@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.19</p>
+            <p id="version-note" class="version-note">v2.0.20</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -109,6 +109,7 @@
             <label for="font-override-family">フォントファミリー（カンマ区切りで代替を指定可）</label>
             <input type="text" id="font-override-family" list="font-family-candidates" placeholder="例: Hiragino Sans, sans-serif" autocomplete="off" spellcheck="false">
             <datalist id="font-family-candidates">
+                <option value="FOT-Budo Std"></option>
                 <option value="Hiragino Sans, sans-serif"></option>
                 <option value="Hiragino Kaku Gothic ProN, sans-serif"></option>
                 <option value="Hiragino Mincho ProN, serif"></option>
@@ -121,8 +122,15 @@
                 <option value="Klee One, serif"></option>
                 <option value="system-ui"></option>
             </datalist>
+            <label for="font-family-picker">インストール済みのフォントから選ぶ</label>
+            <select id="font-family-picker">
+                <option value="">一覧を読み込み中…</option>
+            </select>
+            <p id="font-list-status" class="muted" role="status"></p>
             <label for="font-override-size">フォントサイズ（px。0で変更しない）</label>
             <input type="number" id="font-override-size" min="0" max="48" step="1">
+            <label for="font-override-stroke">文字の輪郭（Text stroke）: <span id="font-override-stroke-value">0</span>px</label>
+            <input type="range" id="font-override-stroke" min="0" max="1" step="0.1" value="0">
             <label for="font-override-excluded">適用しないサイト（1行に1つ。例: github.com）</label>
             <textarea id="font-override-excluded" rows="3" spellcheck="false" placeholder="github.com"></textarea>
             <p id="font-override-preview" class="font-preview">あいうえお 漢字 ABC abc 0123</p>

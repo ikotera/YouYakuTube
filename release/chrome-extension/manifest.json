@@ -3,7 +3,7 @@
   "default_locale": "en",
   "name": "__MSG_extension_name__",
   "description": "__MSG_extension_description__",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "icons": {
     "16": "images/icon-16.png",
     "32": "images/icon-32.png",
@@ -66,7 +66,8 @@
   "permissions": [
     "storage",
     "nativeMessaging",
-    "scripting"
+    "scripting",
+    "fontSettings"
   ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5hns54ex/PwacPsJt8ahPQky7XlpEjK9w+B5K6IOGw8Jy0rKq/jCtnsgnufhMUSHaBm9EZeHM7RSikIHDxSX2UbbviF4mb2DcLAEbIG5giT157xxHBgR42zsY93Y+Ypg0sSR2jdypyQJrGWSUK3imnCJyaMcbHmeTm33JW0sEGPeJljUDECkZV1gdGeU3pelUl07N0E+B6TIDPDYUbODKfubRugLKO/HmLNM+4Fbo5yh3Ts1xazYQfp4ToflZgEedqjFJPEoa8i26YJ5hjMdjNVGozSlFMxD1EpdLxXXdnzoxZuo6yVFHzN9VxYONibcBlSSiqO84E0F3dIsk0hR6wIDAQAB"
 }

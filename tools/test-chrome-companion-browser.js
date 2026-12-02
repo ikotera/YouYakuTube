@@ -79,7 +79,13 @@ try {
     assert.equal(popup.modelTag, "SELECT");
     assert.ok(popup.optionCount >= 1);
     assert.equal(popup.hasRefreshButton, true);
-    assert.equal(evaluate("Boolean(document.querySelector('#font-override-family') && document.querySelector('#font-override-size'))"), true);
+    assert.equal(evaluate("Boolean(document.querySelector('#font-override-family') && document.querySelector('#font-override-size') && document.querySelector('#font-override-stroke'))"), true);
+    // Chromeでは fontSettings からインストール済みフォントの一覧を作る（R-005）。
+    const fontPicker = evaluate(`new Promise((resolve) => setTimeout(() => resolve({
+        count: document.querySelector('#font-family-picker').options.length,
+        hasHelvetica: [...document.querySelector('#font-family-picker').options].some((option) => option.value === 'Helvetica'),
+    }), 800))`);
+    assert.ok(fontPicker.count > 20 && fontPicker.hasHelvetica, JSON.stringify(fontPicker));
 
     const ping = evaluate(`new Promise((resolve) => {
         chrome.runtime.sendNativeMessage(

@@ -4,7 +4,7 @@
 
     "name": "__MSG_extension_name__",
     "description": "__MSG_extension_description__",
-    "version": "2.0.19",
+    "version": "2.0.20",
 
     "icons": {
         "16": "images/icon-16.png",
@@ -40,8 +40,8 @@
 
     "web_accessible_resources": [
         {
-            "resources": [ "fonts/FOT-BudoStd-L.otf" ],
-            "matches": [ "*://www.youtube.com/*", "*://m.youtube.com/*" ]
+            "resources": [ "fonts/FOT-BudoStd-L.otf", "fonts/FOT-BudoStd-L-W8.otf", "fonts/FOT-BudoStd-L-W12.otf", "fonts/FOT-BudoStd-L-W15.otf" ],
+            "matches": [ "<all_urls>" ]
         },
         {
             "resources": [ "images/youyakutube-logo.png" ],
