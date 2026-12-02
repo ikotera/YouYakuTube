@@ -31,6 +31,10 @@ const DEFAULTS = {
     playbackWheelSensitivity: 1,
     volumeWheelSensitivity: 2,
     splitPlayerView: true,
+    fontOverrideEnabled: false,
+    fontOverrideFamily: "",
+    fontOverrideSize: 0,
+    fontOverrideExcludedSites: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -216,6 +220,11 @@ async function loadSettings() {
     $("playback-wheel-sensitivity").value = String(normalizedWheelSensitivity(cfg.playbackWheelSensitivity, 1));
     $("volume-wheel-sensitivity").value = String(normalizedWheelSensitivity(cfg.volumeWheelSensitivity, 2));
     $("split-player-view").checked = cfg.splitPlayerView;
+    $("font-override-enabled").checked = !!cfg.fontOverrideEnabled;
+    $("font-override-family").value = cfg.fontOverrideFamily || "";
+    $("font-override-size").value = String(normalizedFontSize(cfg.fontOverrideSize));
+    $("font-override-excluded").value = cfg.fontOverrideExcludedSites || "";
+    updateFontPreview();
     // 廃止した詳細要約用設定は、新しい圧縮率方式で誤用しないよう削除する。
     await browser.storage.local.remove("customDetailPrompt");
     applyDebugMode(cfg.debugMode);
@@ -233,6 +242,21 @@ function normalizedWheelSensitivity(value, fallback) {
     return Number.isFinite(parsed)
         ? Math.round(Math.min(4, Math.max(0.25, parsed)) * 4) / 4
         : fallback;
+}
+
+// 0は「変更しない」。それ以外はページ側の表示が崩れにくい8〜48pxへ収める。
+function normalizedFontSize(value) {
+    const parsed = Math.round(Number(value));
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return Math.min(48, Math.max(8, parsed));
+}
+
+// 入力中のフォント・サイズで見本を描画する。実際のページへの適用はfont.jsが行う。
+function updateFontPreview() {
+    const preview = $("font-override-preview");
+    preview.style.fontFamily = $("font-override-family").value.replace(/[;{}<>\\]/g, "") || "";
+    const size = normalizedFontSize($("font-override-size").value);
+    preview.style.fontSize = size ? `${size}px` : "";
 }
 
 function normalizedCompressionRatio() {
@@ -280,7 +304,12 @@ async function saveSettings() {
         playbackWheelSensitivity,
         volumeWheelSensitivity,
         splitPlayerView: $("split-player-view").checked,
+        fontOverrideEnabled: $("font-override-enabled").checked,
+        fontOverrideFamily: $("font-override-family").value.trim().slice(0, 300),
+        fontOverrideSize: normalizedFontSize($("font-override-size").value),
+        fontOverrideExcludedSites: $("font-override-excluded").value.trim().slice(0, 2000),
     };
+    $("font-override-size").value = String(settings.fontOverrideSize);
     await browser.storage.local.set(settings);
     applyDebugMode(settings.debugMode);
     setStatus($("saved-note"), "保存しました", "ok");
@@ -375,6 +404,8 @@ async function init() {
 
     $("reset-prompt").addEventListener("click", () => { $("prompt").value = promptDefaults.defaultPrompt; });
     $("compression-ratio").addEventListener("input", updateCompressionHelp);
+    $("font-override-family").addEventListener("input", updateFontPreview);
+    $("font-override-size").addEventListener("input", updateFontPreview);
 
     $("clear-cache").addEventListener("click", async () => {
         const res = await browser.runtime.sendMessage({ type: "clearCache" });

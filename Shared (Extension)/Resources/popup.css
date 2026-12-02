@@ -218,3 +218,12 @@ a {
 [hidden] {
     display: none !important;
 }
+
+/* 文字の表示の見本。入力したフォント・サイズで描画する。 */
+.font-preview {
+    margin: 8px 0 4px;
+    padding: 8px 10px;
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}

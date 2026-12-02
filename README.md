@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.18` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.19` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -27,6 +27,7 @@ YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選ん
 - モデル一覧の動的取得と、プロバイダー別の送信間隔制御（Gemini 5秒・Claude 2秒）
 - Claudeの要約を生成途中から順次表示（概要→重要ポイント→結語の順。完了までコピー等は無効）
 - API キーの Keychain 保存
+- すべてのWebページの文字を指定のフォントファミリー・フォントサイズに変更（Dark Readerと同じく、アイコン用フォントとコード表示は除外。サイト単位で除外可能）
 - デバッグモード時の診断情報と JSONL ログ
 
 ## 動作の流れ
@@ -184,6 +185,7 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 | モデル | `gemini-3.5-flash-lite`／`claude-haiku-5-5` | 保存済みAPIキーでモデル一覧を取得し、プルダウンから選択。Geminiは`generateContent`対応、Claudeは構造化出力（JSON Schema）対応のモデルだけを表示。プロバイダーを切り替えても、それぞれ最後に保存したモデルを復元 |
 | Claudeの思考 | あり | Claude選択時のみ表示。「なし」にすると要約を書く前の推論を止め、待ち時間が短く安定する（実測でHaiku 5.5の完了が42〜77秒→23〜28秒）。代わりに要約が目標文字数を下回ることがある。モデルが`disabled`を受け付けない場合は`between_tools`、それも不可なら`effort: low`で送り直す |
 | キャッシュ | オン | 字幕・タイトル・設定を含むキーで24時間保存 |
+| 文字の表示（すべてのWebページ） | オフ | オンにすると、すべてのWebページ（iframe内を含む）の文字を指定のフォントファミリー（カンマ区切りで代替を指定）とサイズ（8〜48px。0で変更しない）にする。アイコン用フォント・`pre`/`code`・インラインでフォントを指定した要素は変えない。適用しないサイトを1行1つで指定（サブドメインも対象）。保存すると開いているページにも即時反映 |
 
 圧縮率5倍は、時刻タグと空白を除いた字幕本文に対し、要約本文をおおむね1/5にする指定です。AIの出力は確率的ですが、目標値の±10%を必須範囲として強く指示します。短い動画は構造を保つため最低300文字、極端な長文を避けるため最大20,000文字に調整します。
 
@@ -211,6 +213,7 @@ v1.0.2以降、通常表示から動画固定をオンにすると、YouTube自�
 3. 「モデル一覧を更新」で利用できるモデルを選び、「設定を保存」を押します。既定は最も安価な `claude-haiku-5-5` です。
 4. 要約は Messages API（`/v1/messages`）の構造化出力とストリーミングで JSON を受け取り、生成途中から表示します。Chrome は `connectNative` の常時接続で Companion から途中経過を受け取り、Safari はネイティブ側に溜めた途中経過を約0.7秒ごとに問い合わせます。出力上限は 32,000 トークンです。429（レート制限）は `retry-after` を待ってから「再生成」で再試行してください。月の利用上限（spend cap）に達した場合の429には待機秒数がありません。
 - ログは認証情報らしいフィールドを除外し、最大サイズを超えると古い行を削ります。
+- 文字の表示のため、`font.js` だけをすべてのWebページで読み込みます。設定の読み込みとスタイル1枚の差し替えだけを行い、ページの内容を読んだり外部へ送ったりしません。Safariでは、機能拡張にWebサイトへのアクセスを許可した範囲で働きます。
 
 ## 開発時の確認
 
@@ -221,6 +224,8 @@ node --check "Shared (Extension)/Resources/popup.js"
 node --check "Shared (App)/Resources/Script.js"
 node "tools/test-compression.js"
 node "tools/test-partial-summary.js"
+# 文字の表示（UNIT_ONLY=1 でCSS組み立てだけ。既定では実Chromeでexample.comを開く）
+node "tools/test-font-override.js"
 # agent-browser を使用した再生操作・分割表示の回帰テスト
 node "tools/test-playback-browser.js"
 # Chromeの実拡張で音量同期・通信を検証（字幕とnative応答はfixture、Gemini通信なし）

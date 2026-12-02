@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.18</p>
+            <p id="version-note" class="version-note">v2.0.19</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -101,6 +101,32 @@
             <div class="row">
                 <button id="clear-cache">キャッシュを削除</button>
             </div>
+        </section>
+
+        <section>
+            <h2>文字の表示（すべてのWebページ）</h2>
+            <label class="checkbox"><input type="checkbox" id="font-override-enabled"> すべてのWebページの文字を指定のフォントにする</label>
+            <label for="font-override-family">フォントファミリー（カンマ区切りで代替を指定可）</label>
+            <input type="text" id="font-override-family" list="font-family-candidates" placeholder="例: Hiragino Sans, sans-serif" autocomplete="off" spellcheck="false">
+            <datalist id="font-family-candidates">
+                <option value="Hiragino Sans, sans-serif"></option>
+                <option value="Hiragino Kaku Gothic ProN, sans-serif"></option>
+                <option value="Hiragino Mincho ProN, serif"></option>
+                <option value="Hiragino Maru Gothic ProN, sans-serif"></option>
+                <option value="Yu Gothic, YuGothic, sans-serif"></option>
+                <option value="Yu Mincho, YuMincho, serif"></option>
+                <option value="BIZ UDPGothic, sans-serif"></option>
+                <option value="Noto Sans JP, sans-serif"></option>
+                <option value="Noto Serif JP, serif"></option>
+                <option value="Klee One, serif"></option>
+                <option value="system-ui"></option>
+            </datalist>
+            <label for="font-override-size">フォントサイズ（px。0で変更しない）</label>
+            <input type="number" id="font-override-size" min="0" max="48" step="1">
+            <label for="font-override-excluded">適用しないサイト（1行に1つ。例: github.com）</label>
+            <textarea id="font-override-excluded" rows="3" spellcheck="false" placeholder="github.com"></textarea>
+            <p id="font-override-preview" class="font-preview">あいうえお 漢字 ABC abc 0123</p>
+            <p class="muted">「設定を保存」で、開いているページにもすぐ反映します。アイコン用フォントとコード表示（pre・code）は変更しません。Safariでは、機能拡張にすべてのWebサイトへのアクセスを許可したときに働きます。</p>
         </section>
 
         <section>

@@ -79,6 +79,7 @@ try {
     assert.equal(popup.modelTag, "SELECT");
     assert.ok(popup.optionCount >= 1);
     assert.equal(popup.hasRefreshButton, true);
+    assert.equal(evaluate("Boolean(document.querySelector('#font-override-family') && document.querySelector('#font-override-size'))"), true);
 
     const ping = evaluate(`new Promise((resolve) => {
         chrome.runtime.sendNativeMessage(
