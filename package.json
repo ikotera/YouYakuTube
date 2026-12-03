@@ -1,6 +1,6 @@
 {
   "name": "youyakutube",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "private": true,
   "scripts": {
     "build:chrome": "node tools/build-chrome.js",
@@ -13,6 +13,7 @@
     "test:version": "node tools/test-version.js",
     "test:partial": "node tools/test-partial-summary.js",
     "test:font": "node tools/test-font-override.js",
+    "test:format": "node tools/test-compression.js && node tools/test-summary-format.js",
     "test:streaming-live": "npm run build:chrome && npm run build:companion && YOUYAKU_LIVE=1 node tools/test-chrome-streaming-live.js"
   }
 }

@@ -8,14 +8,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.ch
 
 const DEV_BUILD = "popup-20261202-claude-provider";
 const CHROME_NATIVE_HOST = "com.youyakutube.companion";
-const FALLBACK_DEFAULT_PROMPT = [
-    "あなたは動画要約アシスタントです。YouTube の字幕テキストを唯一の内容根拠として、日本語で具体的に要約してください。",
-    "動画全体の主要な概念、論点、根拠、具体例、因果関係を、重複を避けながら幅広く収録してください。",
-    "重要ポイントは短い断片ではなく、その項目だけでも背景、意味、つながりが理解できる説明文にしてください。",
-    "各重要ポイントには、その内容を説明している字幕内の代表的な時刻を必ず付けてください。",
-    "視聴すべき箇所は重要ポイントへ統合し、独立したセクションにしないでください。",
-    "結語は、動画タイトルが示す問いまたはテーマに対する動画の答えを、日本語の1文だけで直接記述してください。",
-].join("\n");
+// 既定のプロンプトの正本は prompts/default-summary.md。backgroundから受け取る（R-009）。
+const FALLBACK_DEFAULT_PROMPT = "";
 const DEFAULTS = {
     aiProvider: "gemini",
     aiModel: "gemini-3.5-flash-lite",
@@ -216,8 +210,9 @@ async function loadSettings() {
     try {
         const response = await browser.runtime.sendMessage({ type: "getSettingsDefaults" });
         if (response && response.ok) promptDefaults = { ...promptDefaults, ...response };
+        else if (response && response.error) $("prompt").placeholder = response.error;
     } catch (_) {
-        // background 再起動中でも設定画面を使えるよう、同内容のフォールバックを使う。
+        // background 再起動中は既定文を出せない。保存値（あれば）だけを表示する。
     }
     // 非機密設定は WebExtension 共通の storage.local へ保存する。
     const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), "geminiModel", "aiModelByProvider"]);
@@ -377,7 +372,8 @@ async function saveSettings() {
         aiModelByProvider: { ...modelByProvider },
         claudeThinking: $("claude-thinking").value === "off" ? "off" : "default",
         effortByModel: { ...effortByModel },
-        customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
+        // 既定と同じ文面は保存しない（md の既定を直したときに追従させるため）。
+        customPrompt: $("prompt").value.trim() === promptDefaults.defaultPrompt.trim() ? "" : $("prompt").value.trim(),
         compressionRatio,
         cacheEnabled: $("cache-enabled").checked,
         autoSummarizeOnWatchOpen: $("auto-summarize-on-watch-open").checked,

@@ -321,16 +321,18 @@ fn summary_schema() -> Value {
                     "type": "object",
                     "properties": {
                         "timestamp": { "type": "string" },
+                        "title": { "type": "string" },
                         "point": { "type": "string" },
                     },
-                    "required": ["timestamp", "point"],
+                    "required": ["timestamp", "title", "point"],
                     "additionalProperties": false,
                 },
             },
             "conclusion": { "type": "string" },
+            "other_conclusions": { "type": "array", "items": { "type": "string" } },
             "source_mode": { "type": "string" },
         },
-        "required": ["summary", "key_points", "conclusion", "source_mode"],
+        "required": ["summary", "key_points", "conclusion", "other_conclusions", "source_mode"],
         "additionalProperties": false,
     })
 }

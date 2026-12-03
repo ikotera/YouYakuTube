@@ -25,6 +25,7 @@ async function main() {
     try {
         for (const file of ["content.js", "background.js"]) fs.copyFileSync(path.join(resources, file), path.join(directory, file));
         fs.cpSync(path.join(resources, "images"), path.join(directory, "images"), { recursive: true });
+        fs.cpSync(path.join(resources, "prompts"), path.join(directory, "prompts"), { recursive: true });
         // 実ページの配置だけを検証する入口。配布物には含めず、APIも呼ばない。
         if (process.env.TEST_PANEL_ONLY === "1") {
             // 初回worker起動のstorage書込みとdocument_startが競合しても、
@@ -40,7 +41,7 @@ document.addEventListener('youyaku-test-panel', () => showPanel({ok:true,text:JS
         }
         fs.writeFileSync(path.join(directory, "alias.js"), "globalThis.browser = chrome;");
         fs.writeFileSync(path.join(directory, "runner.js"), `
-globalThis.browser = {storage:chrome.storage,scripting:chrome.scripting,runtime:{id:chrome.runtime.id,onMessage:chrome.runtime.onMessage,
+globalThis.browser = {storage:chrome.storage,scripting:chrome.scripting,runtime:{id:chrome.runtime.id,onMessage:chrome.runtime.onMessage,getURL:chrome.runtime.getURL,
 sendNativeMessage:async (...args)=>{const request=args.at(-1);return request.type==='summarize'?{ok:true,text:JSON.stringify({summary:'拡張通信の回帰テストが完了しました。',key_points:[{timestamp:'0:00',point:'取得した字幕を背景処理へ渡し、結果をパネルへ表示しました。'}],conclusion:'拡張通信は動作しています。',source_mode:'youtube-caption'})}:{ok:true}}};
 // 自動停止で広告まで止めると、SPA回帰試験が広告終了を永久に待つため無効化する。
 chrome.storage.local.set({autoSummarizeOnWatchOpen:false,pauseOnWatchOpen:false});

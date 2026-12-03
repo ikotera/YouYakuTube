@@ -29,6 +29,7 @@ const context = {
             },
         },
         runtime: {
+            getURL: (resource) => `file://${path.join(__dirname, "../Shared (Extension)/Resources", resource)}`,
             onMessage: { addListener: (listener) => { messageListener = listener; } },
             sendNativeMessage: async (message) => message && message.type === "summarize"
                 ? {
@@ -45,6 +46,11 @@ const context = {
     },
 };
 
+// background は既定のプロンプトと書式を prompts/default-summary.md から fetch する。
+context.fetch = async (url) => {
+    const file = decodeURI(String(url).replace(/^file:\/\//, ""));
+    return { ok: fs.existsSync(file), status: fs.existsSync(file) ? 200 : 404, text: async () => fs.readFileSync(file, "utf8") };
+};
 vm.createContext(context);
 const backgroundPath = path.join(__dirname, "../Shared (Extension)/Resources/background.js");
 vm.runInContext(fs.readFileSync(backgroundPath, "utf8"), context);
@@ -73,7 +79,17 @@ async function main() {
     assert(long.lowerCharacters === 4500 && long.upperCharacters === 5500,
         "文字数の必須範囲が目標値の±10%ではない");
 
-    const prompt = context.buildPrompt({ customPrompt: "" }, "テスト動画", long);
+    const template = await context.loadPromptTemplate();
+    assert(template.prompt.startsWith("あなたは動画要約アシスタントです。"), "md のプロンプトを読めていない");
+    assert(template.headings.summary === "概要" && template.headings.keyPoints === "ポイント" && template.headings.conclusion === "結語",
+        `md の書式の見出しを読めていない: ${JSON.stringify(template.headings)}`);
+    const prompt = context.buildPrompt({ customPrompt: "" }, "テスト動画", long, template);
+    assert(prompt.includes(template.prompt) && prompt.includes(template.format), "md のプロンプトと書式が送る指示に入っていない");
+    assert(prompt.includes('"title"') && prompt.includes('"other_conclusions"'), "新しい JSON 項目の指示がない");
+    // v2.0.21 までの既定文が保存されていても、md の既定を使う。
+    const legacy = fs.readFileSync(path.join(__dirname, "fixtures/legacy-default-prompt.txt"), "utf8").replace(/\n$/, "");
+    assert(context.buildPrompt({ customPrompt: legacy }, "t", long, template).includes(template.prompt), "旧既定文を既定扱いにできていない");
+    assert(context.buildPrompt({ customPrompt: "独自の指示" }, "t", long, template).includes("独自の指示"), "利用者のプロンプトが使われない");
     assert(prompt.includes("5000 文字") && prompt.includes("10 倍"),
         "生成プロンプトに圧縮率と目標文字数がない");
     assert(prompt.includes("最優先の必須条件") && prompt.includes("内部で調整"),
@@ -81,20 +97,24 @@ async function main() {
 
     const cfg = { aiProvider: "gemini", aiModel: "model", promptVersion: "v", language: "ja", customPrompt: "" };
     const request = { videoId: "abcdefghijk", title: "title" };
-    const key10 = context.cacheKeyFor(request, cfg, "transcript", long);
-    const key20 = context.cacheKeyFor(request, cfg, "transcript", { ...long, compressionRatio: 20 });
+    const key10 = context.cacheKeyFor(request, cfg, "transcript", long, template);
+    const key20 = context.cacheKeyFor(request, cfg, "transcript", { ...long, compressionRatio: 20 }, template);
+    const keyFormat = context.cacheKeyFor(request, cfg, "transcript", long, { ...template, format: `${template.format}\n追加` });
+    assert(key10 !== keyFormat, "md の書式を変えてもキャッシュが分かれない");
     assert(key10 !== key20, "圧縮率の異なる要約が同じキャッシュキーになっている");
 
     const outputLength = context.summaryCharacterCount(JSON.stringify({
         summary: "あ い",
-        key_points: [{ point: "うえ" }],
+        key_points: [{ title: "か", point: "うえ" }],
         conclusion: "お",
+        other_conclusions: ["き"],
     }));
-    assert(outputLength === 5, "JSONのキー名や空白を要約文字数に含めている");
+    assert(outputLength === 7, "JSONのキー名や空白を要約文字数に含めている");
 
     const defaults = await messageListener({ type: "getSettingsDefaults" });
     assert(defaults.defaultCompressionRatio === 5, "GUI 向けの既定圧縮率が不正");
-    assert(defaults.defaultPrompt.includes("重要ポイント"), "GUI 向けの既定プロンプトが不正");
+    assert(defaults.defaultPrompt === template.prompt, "GUI 向けの既定プロンプトが md と一致しない");
+    assert(defaults.summaryHeadings.keyPoints === "ポイント", "GUI 向けの見出しが md と一致しない");
 
     const response = await context.summarize({
         videoId: "abcdefghijk",

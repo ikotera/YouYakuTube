@@ -808,7 +808,7 @@ struct ClaudeClient {
     /// background.jsのbuildPromptが指示するJSON構造と同じ形（Rustのyouyaku-provider-claudeとも揃える）。
     /// 構造化出力はスキーマのキー順に書かれ、途中表示で概要を先に出したいので、キー順を保てない
     /// JSONSerializationを使わず文字列で持つ。
-    private static let summarySchemaJSON = #"{"type":"object","properties":{"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"string"},"point":{"type":"string"}},"required":["timestamp","point"],"additionalProperties":false}},"conclusion":{"type":"string"},"source_mode":{"type":"string"}},"required":["summary","key_points","conclusion","source_mode"],"additionalProperties":false}"#
+    private static let summarySchemaJSON = #"{"type":"object","properties":{"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"string"},"title":{"type":"string"},"point":{"type":"string"}},"required":["timestamp","title","point"],"additionalProperties":false}},"conclusion":{"type":"string"},"other_conclusions":{"type":"array","items":{"type":"string"}},"source_mode":{"type":"string"}},"required":["summary","key_points","conclusion","other_conclusions","source_mode"],"additionalProperties":false}"#
     private static let outputConfigPlaceholder = "__YOUYAKU_OUTPUT_CONFIG__"
 
     static func requestBody(model: String, prompt: String, transcript: String,

@@ -57,7 +57,7 @@ try {
     run(["--profile", profile, "--extension", extension, "open", `chrome-extension://${extensionId}/popup.html`], 60000);
 
     const result = evaluate(`(async () => {
-        await chrome.storage.local.set({ aiProvider: "claude", aiModel: ${JSON.stringify(model)},
+        await chrome.storage.local.set({ aiProvider: ${JSON.stringify(model.startsWith("gemini") ? "gemini" : "claude")}, aiModel: ${JSON.stringify(model)},
             claudeThinking: "off", cacheEnabled: false, compressionRatio: 5 });
         const started = Date.now();
         const first = await chrome.runtime.sendMessage({ type: "summarize", videoId: "streamtest01",
@@ -75,16 +75,24 @@ try {
             }
             return { partials, doneAt: Date.now() - started, ok: job.ok, error: job.error,
                 errorKind: job.errorKind, textLength: (job.text || "").length,
-                head: (job.text || "").slice(0, 12) };
+                head: (job.text || "").slice(0, 12), text: job.text || "" };
         }
     })()`, 240000);
 
     console.log(JSON.stringify({ model, firstPartialMs: result.partials?.[0]?.at, partialCount: result.partials?.length,
         doneMs: result.doneAt, ok: result.ok, errorKind: result.errorKind, textLength: result.textLength }));
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.ok(result.partials.length >= 2, "途中経過が2回以上届くこと");
-    assert.ok(result.partials[0].at < result.doneAt, "最初の途中経過が完了より前に届くこと");
-    assert.ok(result.head.startsWith('{"summary"'), `概要から書かれること: ${result.head}`);
+    // 途中経過はClaudeだけ（Geminiは一括で返す）。
+    if (!model.startsWith("gemini")) {
+        assert.ok(result.partials.length >= 2, "途中経過が2回以上届くこと");
+        assert.ok(result.partials[0].at < result.doneAt, "最初の途中経過が完了より前に届くこと");
+    }
+    assert.ok(/^\{\s*"summary"/.test(result.text), `概要から書かれること: ${result.head}`);
+    // prompts/default-summary.md の書式（R-009）: ポイントのタイトルと、他のテーマの結論の配列。
+    const data = JSON.parse(result.text);
+    assert.ok(data.key_points.length && data.key_points.every((item) => item.title && item.point), JSON.stringify(data.key_points[0]));
+    assert.ok(Array.isArray(data.other_conclusions), "other_conclusions が配列で返ること");
+    console.log(JSON.stringify({ firstPoint: data.key_points[0], conclusion: data.conclusion, otherConclusions: data.other_conclusions }).slice(0, 600));
     console.log("Chrome extension → Companion → Claude streaming: partial summaries arrived before completion");
 } finally {
     spawnSync("agent-browser", ["--session", session, "close"], { cwd: root, encoding: "utf8", timeout: 15000 });

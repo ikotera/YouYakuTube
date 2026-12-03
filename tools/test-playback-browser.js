@@ -49,7 +49,7 @@ window.testUnsafePin=false;
 new MutationObserver(()=>{if(document.documentElement.classList.contains('youyaku-split-view')&&testPlayer.closest('#columns'))window.testUnsafePin=true}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 </script><iframe hidden src="/background-fixture"></iframe></body></html>`;
 const backgroundFixture = `<!doctype html><script>
-window.browser={storage:parent.browser.storage,runtime:{id:'fixture',onMessage:{addListener:f=>parent.testBackgroundListener=f},
+window.browser={storage:parent.browser.storage,runtime:{id:'fixture',getURL:p=>'/'+p,onMessage:{addListener:f=>parent.testBackgroundListener=f},
 sendNativeMessage:async request=>{if(request.type!=='summarize')return {ok:true};parent.nativeSummaryCalls=(parent.nativeSummaryCalls||0)+1;await new Promise(r=>setTimeout(r,100));return {ok:true,text:JSON.stringify({summary:'正常に要約できました。',key_points:[{timestamp:'0:00',point:'重要ポイントのテストです。'}],conclusion:'結語のテストです。',source_mode:'youtube-caption'})}}},
 scripting:{executeScript:async ({func,args})=>{await new Promise(r=>setTimeout(r,30));return [{result:parent.eval('('+func.toString()+')(...'+JSON.stringify(args)+')')}]}}};
 </script><script src="/background.js"></script>`;
@@ -57,8 +57,8 @@ const server = http.createServer((req, res) => {
     const name = req.url.split("?")[0];
     if (name === "/watch") { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end(fixture); return; }
     if (name === "/background-fixture") {res.setHeader("Content-Type", "text/html; charset=utf-8");res.end(backgroundFixture);return;}
-    if (["/content.js", "/background.js", "/popup.js", "/popup.css", "/popup.html"].includes(name)) {
-        res.setHeader("Content-Type", name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html; charset=utf-8");
+    if (["/content.js", "/background.js", "/popup.js", "/popup.css", "/popup.html", "/prompts/default-summary.md"].includes(name)) {
+        res.setHeader("Content-Type", name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : name.endsWith(".md") ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8");
         let text = fs.readFileSync(path.join(resources, name.slice(1)), "utf8");
         // 修正前の「ログ保存待ち」を戻した負の対照。要約完了テストが失敗することを確認する。
         if (name === "/background.js" && process.env.TEST_LEGACY_LOG_GATE === "1") {

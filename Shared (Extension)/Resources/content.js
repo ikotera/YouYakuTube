@@ -1434,7 +1434,7 @@ async function requestSummary(button, videoId) {
     const originalLabel = button.textContent;
     const originalAriaLabel = button.getAttribute("aria-label");
     setSummaryButtonTask(button, "字幕取得中");
-    const settings = await loadPageSettings();
+    const [settings] = await Promise.all([loadPageSettings(), loadSummaryHeadings()]);
     const compressionRatio = normalizeCompressionRatio(settings.compressionRatio);
     const ctx = {
         button,
@@ -1684,25 +1684,58 @@ function escapeHtml(s) {
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// 見出しの正本は prompts/default-summary.md の書式（background が読む）。
+// 読み込めない間は見出しを空にせず、項目名だけの最小の見出しを使う。
+let summaryHeadings = { summary: "Summary", keyPoints: "Points", conclusion: "Conclusion" };
+let summaryHeadingsLoaded = null;
+
+// 要約の開始を止めないよう、待つのは最大1.5秒まで（取れなければ前回の見出しで描画する）。
+function loadSummaryHeadings() {
+    return Promise.race([requestSummaryHeadings(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+}
+
+function requestSummaryHeadings() {
+    if (!summaryHeadingsLoaded) {
+        summaryHeadingsLoaded = browser.runtime.sendMessage({ type: "getSettingsDefaults" })
+            .then((response) => {
+                if (response && response.ok && response.summaryHeadings) summaryHeadings = response.summaryHeadings;
+                else summaryHeadingsLoaded = null;
+            }, () => { summaryHeadingsLoaded = null; });
+    }
+    return summaryHeadingsLoaded;
+}
+
+function normalizedOtherConclusions(data) {
+    return Array.isArray(data && data.other_conclusions)
+        ? data.other_conclusions.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim())
+        : [];
+}
+
 function renderSummaryHtml(data, videoId) {
     let html = "";
     if (data.summary) {
-        html += `<h4>概要</h4><p>${escapeHtml(data.summary)}</p>`;
+        html += `<h4>${escapeHtml(summaryHeadings.summary)}</h4><p>${escapeHtml(data.summary)}</p>`;
     }
     const keyPoints = normalizedKeyPoints(data);
     if (keyPoints.length) {
-        html += `<h4>重要ポイント</h4><ul>`;
+        html += `<h4>${escapeHtml(summaryHeadings.keyPoints)}</h4><ul>`;
         for (const item of keyPoints) {
             const seconds = transcriptTimestampSeconds(item.timestamp);
             const timestampLink = item.timestamp && Number.isFinite(seconds)
                 ? `<a class="youyaku-timestamp" href="${escapeHtml(canonicalWatchUrl(videoId))}&amp;t=${seconds}s" data-video-id="${escapeHtml(videoId)}" data-seconds="${seconds}">${escapeHtml(item.timestamp)}</a> `
                 : "";
-            html += `<li>${timestampLink}${escapeHtml(item.point)}</li>`;
+            const title = item.title ? `<strong class="youyaku-point-title">${escapeHtml(item.title)}</strong>：` : "";
+            html += `<li>${timestampLink}${title}${escapeHtml(item.point)}</li>`;
         }
         html += `</ul>`;
     }
-    if (data.conclusion) {
-        html += `<h4>結語</h4><p>${escapeHtml(data.conclusion)}</p>`;
+    const otherConclusions = normalizedOtherConclusions(data);
+    if (data.conclusion || otherConclusions.length) {
+        html += `<h4>${escapeHtml(summaryHeadings.conclusion)}</h4>`;
+        if (data.conclusion) html += `<p><strong>${escapeHtml(data.conclusion)}</strong></p>`;
+        if (otherConclusions.length) {
+            html += `<ul class="youyaku-other-conclusions">${otherConclusions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+        }
     }
     if (data.source_mode && debugModeEnabled()) {
         html += `<p class="youyaku-muted">source: ${escapeHtml(data.source_mode)}</p>`;
@@ -1723,6 +1756,7 @@ function normalizedKeyPoints(data) {
             if (!point) continue;
             points.push({
                 timestamp: String(item.timestamp || "").trim(),
+                title: String(item.title || "").trim(),
                 point,
             });
         }
@@ -1745,14 +1779,19 @@ function normalizedKeyPoints(data) {
 function summaryPlainText(data, fallback) {
     if (!data || typeof data !== "object") return fallback || "";
     const lines = [];
-    if (data.summary) lines.push("概要", String(data.summary));
+    if (data.summary) lines.push(summaryHeadings.summary, String(data.summary));
     const keyPoints = normalizedKeyPoints(data);
     if (keyPoints.length) {
-        lines.push("", "重要ポイント",
+        lines.push("", summaryHeadings.keyPoints,
             ...keyPoints.map((item) =>
-                `・${item.timestamp ? `${item.timestamp} ` : ""}${item.point}`.trim()));
+                `・${item.timestamp ? `${item.timestamp} ` : ""}${item.title ? `${item.title}：` : ""}${item.point}`.trim()));
     }
-    if (data.conclusion) lines.push("", "結語", String(data.conclusion));
+    const otherConclusions = normalizedOtherConclusions(data);
+    if (data.conclusion || otherConclusions.length) {
+        lines.push("", summaryHeadings.conclusion);
+        if (data.conclusion) lines.push(String(data.conclusion));
+        lines.push(...otherConclusions.map((item) => `・${item}`));
+    }
     return lines.join("\n").trim() || fallback || "";
 }
 
@@ -2139,6 +2178,7 @@ async function requestSummaryRefresh(ctx, opts = {}) {
     ctx.compressionRatio = normalizeCompressionRatio(
         opts.compressionRatio == null ? ctx.compressionRatio : opts.compressionRatio
     );
+    await loadSummaryHeadings();
     const initialTask = ctx.transcript ? "要約作成中" : "字幕取得中";
     setSummaryButtonTask(button, initialTask);
     showPanelLoading(ctx, initialTask);

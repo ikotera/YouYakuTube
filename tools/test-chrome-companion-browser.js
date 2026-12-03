@@ -80,6 +80,10 @@ try {
     assert.ok(popup.optionCount >= 1);
     assert.equal(popup.hasRefreshButton, true);
     assert.equal(evaluate("Boolean(document.querySelector('#font-override-family') && document.querySelector('#font-override-size') && document.querySelector('#font-override-stroke'))"), true);
+    // 既定のプロンプトは prompts/default-summary.md から入る（R-009）。
+    const mdPrompt = fs.readFileSync(path.join(root, "Shared (Extension)/Resources/prompts/default-summary.md"), "utf8")
+        .split(/^## プロンプト$/m)[1].split(/^## 書式$/m)[0].trim();
+    assert.equal(evaluate("document.querySelector('#prompt').value"), mdPrompt);
     // Chromeでは fontSettings からインストール済みフォントの一覧を作る（R-005）。
     const fontPicker = evaluate(`new Promise((resolve) => setTimeout(() => resolve({
         count: document.querySelector('#font-family-picker').options.length,

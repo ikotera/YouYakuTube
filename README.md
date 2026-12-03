@@ -2,7 +2,7 @@
 
 YouYakuTube は、YouTube の文字起こしを取得し、ユーザーが選んだAI APIで日本語要約を作るWebExtensionです。macOS／iOS／iPadOS Safariと、macOS／Windows Chromeを同じコードベースから提供することを目指しています。
 
-現行版 `v2.0.21` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
+現行版 `v2.0.22` はローカルファースト版の開発系列です。運営者のクラウドを使わず、API認証情報はユーザー端末の秘密情報保管庫へ保存し、端末からAI APIへ直接接続します。v1.0.2は`release/1.x`ブランチと`v1.0.2`タグで保守します。
 
 現在はGemini・Claudeの2プロバイダー、Chrome Native Messaging用Rust Companion、Chrome生成スクリプトまで実装済みです。Safariは既存のSwiftネイティブ処理を維持しながらプロバイダー共通プロトコルへ移行済みで、Rust静的ライブラリへの置換は次の開発段階です。字幕取得は引き続きYouTube公式文字起こしDOMだけを使います。
 
@@ -183,6 +183,7 @@ reg.exe add "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.youyakutube.co
 | 要約プロンプト | 既定文を表示 | GUI 上で既定文を直接微調整可能 |
 | AIプロバイダー | `gemini` | `gemini`（Google Gemini）または`claude`（Anthropic Claude）。APIキーはプロバイダーごとに保存 |
 | モデル | `gemini-3.5-flash-lite`／`claude-haiku-5-5` | 保存済みAPIキーでモデル一覧を取得し、プルダウンから選択。Geminiは`generateContent`対応、Claudeは構造化出力（JSON Schema）対応のモデルだけを表示。プロバイダーを切り替えても、それぞれ最後に保存したモデルを復元 |
+| 既定のプロンプトと書式 | `prompts/default-summary.md` | 既定のプロンプトと要約の書式（見出し・並び）の正本。`## プロンプト` と `## 書式` の2節を拡張が読み、書式の `###` 見出しが要約パネルの見出しになる。書き換えたら再ビルドする。設定画面で既定のまま保存した場合は md に追従し、書き換えた場合は利用者の文面を使う。書式を変えると以前のキャッシュは使わない |
 | エフォート | 既定 | モデルごとに保存。Claudeは`output_config.effort`（low・medium・high・xhigh・max）、Geminiは`thinkingConfig.thinkingLevel`（minimal・low・medium・high。思考に対応するモデルのみ）。選択肢はモデル一覧のAPI応答から作る。キャッシュはエフォートごとに分ける |
 | Claudeの思考 | あり | Claude選択時のみ表示。「なし」にすると要約を書く前の推論を止め、待ち時間が短く安定する（実測でHaiku 5.5の完了が42〜77秒→23〜28秒）。代わりに要約が目標文字数を下回ることがある。モデルが`disabled`を受け付けない場合は`between_tools`、それも不可なら`effort: low`で送り直す |
 | キャッシュ | オン | 字幕・タイトル・設定を含むキーで24時間保存 |
