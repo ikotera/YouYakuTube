@@ -87,10 +87,10 @@ FOT-Budo はリポジトリへ同梱しません。ビルド時に `~/Library/Fo
 ```bash
 xcodebuild -project YouYakuTube.xcodeproj -scheme "YouYakuTube (macOS)" -configuration Release \
   -derivedDataPath /tmp/YYTRelease MACOSX_DEPLOYMENT_TARGET=12.0 -allowProvisioningUpdates build
-ditto /tmp/YYTRelease/Build/Products/Release/YouYakuTube.app /Applications/YouYakuTube.app
-open /Applications/YouYakuTube.app   # 一度起動するとSafariに機能拡張が登録される
-pluginkit -mAvvv -p com.apple.Safari.web-extension | grep -A2 -i youyaku   # 版の確認
+scripts/install-safari-macos.sh /tmp/YYTRelease/Build/Products/Release/YouYakuTube.app
 ```
+
+`scripts/install-safari-macos.sh`は、`/Applications`へコピーして一度起動し（これでSafariに登録される）、登録された版を表示します。Xcodeや試験のビルド成果物に残った同じ拡張の登録も外します。外さないと、Safariの機能拡張一覧にYouYakuTubeが2つ並びます（ファイルは消しません）。
 
 SafariのAPIキーはSafari機能拡張専用のKeychain項目に保存されます。Chrome（Local Companion）で保存したキーとは共有しないため、Safariの設定画面で改めて保存してください。
 
@@ -104,7 +104,7 @@ npm run install:companion:macos
 
 1. Chromeの拡張機能管理画面でデベロッパーモードを有効にします。
 2. 「パッケージ化されていない拡張機能を読み込む」で`dist/chrome`を選択します。
-3. macOSでは`npm run install:companion:macos`でNative Messagingホストを登録します。
+3. macOSでは`npm run install:companion:macos`でNative Messagingホストを登録します。Companionは開発用証明書（Apple Development）と固定の識別子`com.youyakutube.companion`で署名し直します。キーチェーンの確認（「youyaku-companion wants to use your confidential information…」）で一度「常に許可」を押せば、以後のビルドでは出ません。証明書が無い環境ではad-hoc署名になり、ビルドのたびに確認が出ます。
 4. 設定画面でAIプロバイダーを選び、そのAPIキーを保存します。
 
 開発版の固定Chrome拡張IDは`pcmdploibdkffomopenpcajnincmajkl`です。Native Messagingの登録定義は`native/packaging/chrome`にもあります。Chrome Web Store提出時は`YOUYAKUTUBE_CHROME_STORE=1 npm run build:chrome`として開発キーを除外します。一般配布用の署名済みmacOS／Windowsインストーラーは未実装です。

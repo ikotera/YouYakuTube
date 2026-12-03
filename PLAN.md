@@ -323,6 +323,7 @@ R-002 の計測（2026-12-02）。動画 `XUFCi01sCM8`（33分47秒、英語字�
 | 2026-12-02 | 構造化出力の JSON はスキーマのキー順に生成される。`serde_json` は既定でキーをアルファベット順に並べ替え、Swift の `JSONSerialization` は順序を保たないため、途中表示で読ませたい順に出すにはキー順を保つ手段（`preserve_order`・文字列のスキーマ）が要る | S3・R-002 | 候補 |
 | 2026-12-02 | Safari のネイティブ処理（`beginRequest`）は1要求に1回しか返せないので、途中経過はネイティブ側に溜めて拡張から問い合わせる。Chrome は `connectNative` の常時接続で複数回返せる | S3・R-002 | 候補 |
 | 2026-12-02 | Safari 版の入れ替え: 署名付き Release ビルドを `/Applications` に置いて一度起動すると Safari に登録される（README の Safari の節）。v2.0.17 を入れ替え済み | S3 | 対象外（手順は README） |
+| 2026-12-03 | キーチェーンの「常に許可」は実行ファイルの designated requirement に結び付く。cargo の ad-hoc 署名は要件が cdhash なので、ビルドごとに確認が出る。開発用証明書＋固定の識別子で署名し直すと版をまたいで残る。Safari 拡張は、ビルド成果物の .app も LaunchServices に登録されて一覧に重複するため、入れ替え時に `lsregister -u` で外す | 運用 | 候補 |
 | 2026-12-02 | `position: fixed` の要素がスクロールする祖先（overflow:auto）の箱の外に出ると、Safari では描画されないことがある（推定）。レイアウトを直すときは祖先の箱を縮めず、余白で場所を空ける | S6・R-007 | 候補 |
 | 2026-12-02 | 現行 Xcode は `MACOSX_DEPLOYMENT_TARGET = 10.14` を拒否する。確認ビルドは `MACOSX_DEPLOYMENT_TARGET=12.0` をコマンドラインで上書きすると通る（プロジェクト設定は未変更） | S1 | 候補 |
 
