@@ -13,6 +13,8 @@ use youyaku_core::{
 
 const DEFAULT_ENDPOINT: &str = "https://generativelanguage.googleapis.com";
 const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
+/// Gemini 3 系の thinkingLevel（2026-12-02 に実 API で4段階とも受け付けを確認）。
+const EFFORT_LEVELS: [&str; 4] = ["minimal", "low", "medium", "high"];
 
 pub struct GeminiProvider {
     client: Client,
@@ -165,6 +167,8 @@ impl AiProvider for GeminiProvider {
             }],
             generation_config: GeminiGenerationConfig {
                 response_mime_type: "application/json",
+                thinking_config: youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS)
+                    .map(|thinking_level| GeminiThinkingConfig { thinking_level }),
             },
         };
 
@@ -225,6 +229,14 @@ struct GeminiPart {
 #[serde(rename_all = "camelCase")]
 struct GeminiGenerationConfig {
     response_mime_type: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_config: Option<GeminiThinkingConfig>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiThinkingConfig {
+    thinking_level: String,
 }
 
 #[derive(Deserialize)]
@@ -274,6 +286,9 @@ struct GeminiModel {
     display_name: Option<String>,
     #[serde(default)]
     supported_generation_methods: Vec<String>,
+    /// 思考に対応するモデルだけ true。エフォートの選択肢を出すかに使う。
+    #[serde(default)]
+    thinking: bool,
 }
 
 impl GeminiModel {
@@ -296,6 +311,11 @@ impl GeminiModel {
             return None;
         }
         Some(ModelDescriptor {
+            effort_levels: if self.thinking {
+                EFFORT_LEVELS.iter().map(|level| level.to_string()).collect()
+            } else {
+                Vec::new()
+            },
             id: id.into(),
             display_name: self
                 .display_name
@@ -330,11 +350,32 @@ mod tests {
             prompt: "prompt".into(),
             transcript: "transcript".into(),
             reasoning: youyaku_core::Reasoning::Default,
+            effort: None,
         };
         assert!(matches!(
             GeminiProvider::validate_request(&request),
             Err(ProviderError::InvalidRequest(_))
         ));
+    }
+
+    #[test]
+    fn effort_becomes_thinking_level_only_when_allowed() {
+        let config = |effort: Option<&str>| {
+            serde_json::to_value(GeminiGenerationConfig {
+                response_mime_type: "application/json",
+                thinking_config: youyaku_core::allowed_effort(effort, &EFFORT_LEVELS)
+                    .map(|thinking_level| GeminiThinkingConfig { thinking_level }),
+            })
+            .unwrap()
+        };
+        assert_eq!(config(Some("high"))["thinkingConfig"]["thinkingLevel"], "high");
+        assert!(config(Some("max")).get("thinkingConfig").is_none());
+        assert!(config(None).get("thinkingConfig").is_none());
+        let model: GeminiModel = serde_json::from_str(
+            r#"{"name":"models/gemini-3-flash","supportedGenerationMethods":["generateContent"],"thinking":true}"#,
+        )
+        .unwrap();
+        assert_eq!(model.for_summary().unwrap().effort_levels.len(), 4);
     }
 
     #[test]
@@ -358,6 +399,7 @@ mod tests {
             vec![ModelDescriptor {
                 id: "gemini-3.5-flash-lite".into(),
                 display_name: "Gemini 3.5 Flash-Lite".into(),
+                effort_levels: vec![],
             }]
         );
     }

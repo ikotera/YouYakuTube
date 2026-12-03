@@ -17,7 +17,7 @@ import CoreText
 import Security
 import os.log
 
-private let nativeBuild = "native-20261202-font-list"
+private let nativeBuild = "native-20261202-effort"
 private let defaultAIProvider = "gemini"
 private let defaultGeminiModel = "gemini-3.5-flash-lite"
 private let claudeProvider = "claude"
@@ -48,6 +48,23 @@ private func requestedProvider(_ message: [String: Any]) -> String {
 
 private func isSupportedProvider(_ provider: String) -> Bool {
     provider == defaultAIProvider || provider == claudeProvider
+}
+
+/// エフォートの段階（2026-12-02 に実 API で受け付けを確認）。Rust の各プロバイダーと同じ。
+private let geminiEffortLevels = ["minimal", "low", "medium", "high"]
+private let claudeEffortLevels = ["low", "medium", "high", "xhigh", "max"]
+
+/// 拡張から届いたエフォートを、許された段階だけに絞る。
+private func allowedEffort(_ value: Any?, _ allowed: [String]) -> String? {
+    guard let level = value as? String, allowed.contains(level) else { return nil }
+    return level
+}
+
+/// モデル一覧の内部表現（effortLevels はカンマ区切り）を、設定画面へ返す形（配列）にする。
+private func modelResponse(_ model: [String: String]) -> [String: Any] {
+    var result: [String: Any] = model
+    if let levels = model["effortLevels"] { result["effortLevels"] = levels.split(separator: ",").map(String.init) }
+    return result
 }
 
 private func isSafeModelId(_ model: String) -> Bool {
@@ -327,7 +344,10 @@ enum GeminiModelCatalog {
                       id.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil,
                       !["-image", "-tts", "-audio", "-embedding"].contains(where: id.contains) else { return nil }
                 let displayName = (entry["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                return ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+                var model = ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+                // 思考に対応するモデルだけエフォート（thinkingLevel）を選べる。
+                if (entry["thinking"] as? Bool) == true { model["effortLevels"] = geminiEffortLevels.joined(separator: ",") }
+                return model
             }
             let all = collected + selected
             if let next = root["nextPageToken"] as? String, !next.isEmpty {
@@ -337,7 +357,7 @@ enum GeminiModelCatalog {
                 var unique: [String: [String: String]] = [:]
                 for model in all { unique[model["id"]!] = model }
                 completion(["ok": true, "provider": defaultAIProvider,
-                            "models": unique.values.sorted { $0["id"]! < $1["id"]! }])
+                            "models": unique.values.sorted { $0["id"]! < $1["id"]! }.map(modelResponse)])
             }
         }.resume()
     }
@@ -351,7 +371,7 @@ struct GeminiClient {
 
     /// DOM から取得済みの字幕だけを Gemini へ送る。
     /// YouTube URL をモデルに解析させる経路は成功率とレート効率が低いため持たない。
-    func summarize(model: String, prompt: String, transcript: String,
+    func summarize(model: String, prompt: String, transcript: String, effort: String? = nil,
                    completion: @escaping ([String: Any]) -> Void) {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedTranscript.isEmpty {
@@ -370,7 +390,8 @@ struct GeminiClient {
             return
         }
 
-        let body = Self.generateContentBody(prompt: prompt, transcript: trimmedTranscript)
+        let body = Self.generateContentBody(prompt: prompt, transcript: trimmedTranscript,
+                                            effort: allowedEffort(effort, geminiEffortLevels))
         guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
             completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
             return
@@ -416,8 +437,10 @@ struct GeminiClient {
         return URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(escapedModel):generateContent")!
     }
 
-    private static func generateContentBody(prompt: String, transcript: String) -> [String: Any] {
-        [
+    private static func generateContentBody(prompt: String, transcript: String, effort: String?) -> [String: Any] {
+        var generationConfig: [String: Any] = ["responseMimeType": "application/json"]
+        if let effort { generationConfig["thinkingConfig"] = ["thinkingLevel": effort] }
+        return [
             "contents": [[
                 "role": "user",
                 "parts": [[
@@ -426,9 +449,7 @@ struct GeminiClient {
             ]],
             // 表示側は summary/key_points/conclusion を JSON として読むため、
             // プロンプトの指示に加え API 側でも JSON 出力を指定する。
-            "generationConfig": [
-                "responseMimeType": "application/json",
-            ],
+            "generationConfig": generationConfig,
         ]
     }
 
@@ -686,7 +707,14 @@ enum ClaudeModelCatalog {
                    let structured = capabilities["structured_outputs"] as? [String: Any],
                    let supported = structured["supported"] as? Bool, !supported { return nil }
                 let displayName = (entry["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                return ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+                var model = ["id": id, "displayName": displayName?.isEmpty == false ? displayName! : id]
+                // capabilities.effort の各段階のうち supported のものを、弱い順に返す。
+                if let effort = (entry["capabilities"] as? [String: Any])?["effort"] as? [String: Any],
+                   (effort["supported"] as? Bool) == true {
+                    let levels = claudeEffortLevels.filter { ((effort[$0] as? [String: Any])?["supported"] as? Bool) == true }
+                    if !levels.isEmpty { model["effortLevels"] = levels.joined(separator: ",") }
+                }
+                return model
             }
             var all = collected
             for model in selected where !all.contains(where: { $0["id"] == model["id"] }) {
@@ -696,7 +724,7 @@ enum ClaudeModelCatalog {
                 fetch(session: session, apiKey: apiKey, afterId: lastId, collected: all,
                       remainingPages: remainingPages - 1, completion: completion)
             } else {
-                completion(["ok": true, "provider": claudeProvider, "models": all])
+                completion(["ok": true, "provider": claudeProvider, "models": all.map(modelResponse)])
             }
         }.resume()
     }
@@ -724,7 +752,7 @@ struct ClaudeClient {
 
     /// 常にストリーミング（SSE）で受け取る。`onText`には生成途中の本文全体を渡す。
     func summarize(model: String, prompt: String, transcript: String, thinkingOff: Bool = false,
-                   onText: ((String) -> Void)? = nil,
+                   effort: String? = nil, onText: ((String) -> Void)? = nil,
                    completion: @escaping ([String: Any]) -> Void) {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedTranscript.isEmpty {
@@ -738,7 +766,8 @@ struct ClaudeClient {
         var requests: [URLRequest] = []
         for attempt in Self.thinkingAttempts(off: thinkingOff) {
             guard let httpBody = Self.requestBody(model: model, prompt: prompt, transcript: trimmedTranscript,
-                                                  thinking: attempt) else {
+                                                  thinking: attempt,
+                                                  effort: allowedEffort(effort, claudeEffortLevels)) else {
                 completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
                 return
             }
@@ -783,7 +812,7 @@ struct ClaudeClient {
     private static let outputConfigPlaceholder = "__YOUYAKU_OUTPUT_CONFIG__"
 
     static func requestBody(model: String, prompt: String, transcript: String,
-                            thinking: ThinkingAttempt) -> Data? {
+                            thinking: ThinkingAttempt, effort: String? = nil) -> Data? {
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxOutputTokens,
@@ -802,8 +831,10 @@ struct ClaudeClient {
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let text = String(data: data, encoding: .utf8) else { return nil }
         // 構造化出力でコードフェンスや前置きの混入を防ぐ。
-        let effort = thinking == .lowEffort ? #","effort":"low""# : ""
-        let outputConfig = #"{"format":{"type":"json_schema","schema":"# + summarySchemaJSON + "}" + effort + "}"
+        // 思考を止められないモデルの代わりの low が、利用者のエフォート指定より優先する。
+        let level = thinking == .lowEffort ? "low" : effort
+        let effortJSON = level.map { #","effort":""# + $0 + "\"" } ?? ""
+        let outputConfig = #"{"format":{"type":"json_schema","schema":"# + summarySchemaJSON + "}" + effortJSON + "}"
         return text.replacingOccurrences(of: "\"\(outputConfigPlaceholder)\"", with: outputConfig)
             .data(using: .utf8)
     }
@@ -1393,24 +1424,27 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
         if provider == claudeProvider {
             let thinkingOff = (message["thinking"] as? String) == "off"
+            let effort = message["effort"] as? String
             let client = ClaudeClient(apiKey: apiKey)
             if let streamId {
                 // 途中経過は SummaryStreamStore に溜め、この要求にはすぐ「処理中」を返す。
                 SummaryStreamStore.start(streamId)
                 client.summarize(model: model, prompt: prompt, transcript: transcript, thinkingOff: thinkingOff,
-                                 onText: { SummaryStreamStore.update(streamId, text: $0) }) { result in
+                                 effort: effort, onText: { SummaryStreamStore.update(streamId, text: $0) }) { result in
                     SummaryStreamStore.finish(streamId, result: finalize(result))
                 }
                 respond(context, with: ["ok": false, "errorKind": "pending", "streamId": streamId,
                                         "provider": provider])
                 return
             }
-            client.summarize(model: model, prompt: prompt, transcript: transcript, thinkingOff: thinkingOff) {
+            client.summarize(model: model, prompt: prompt, transcript: transcript, thinkingOff: thinkingOff,
+                             effort: effort) {
                 [weak self] result in
                 self?.respond(context, with: finalize(result))
             }
         } else {
-            GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript) {
+            GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
+                                                   effort: message["effort"] as? String) {
                 [weak self] result in
                 self?.respond(context, with: finalize(result))
             }

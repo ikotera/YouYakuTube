@@ -19,6 +19,8 @@ use youyaku_core::{
 const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
 const DEFAULT_MODEL: &str = "claude-haiku-5-5";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// Messages API の output_config.effort（2026-12-02 時点）。
+const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// 要約本文は最大20,000文字（background.jsのMAX_SUMMARY_CHARACTERS）。
 /// 日本語は概ね1文字1トークン前後のため、JSONの記号と思考分を含めても収まる上限にする。
 /// 現行のClaudeモデルの同期出力上限（64K〜128K）より小さい。
@@ -76,6 +78,9 @@ impl ClaudeProvider {
             // 構造化出力でコードフェンスや前置きの混入を防ぐ。
             "output_config": { "format": { "type": "json_schema", "schema": summary_schema() } },
         });
+        if let Some(effort) = youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS) {
+            body["output_config"]["effort"] = json!(effort);
+        }
         match thinking {
             ThinkingAttempt::ModelDefault => {}
             ThinkingAttempt::Disabled => body["thinking"] = json!({ "type": "disabled" }),
@@ -410,7 +415,22 @@ impl ClaudeModel {
         {
             return None;
         }
+        // capabilities.effort の各段階のうち supported が true のものを、弱い順に返す。
+        let effort_levels = self
+            .capabilities
+            .as_ref()
+            .and_then(|capabilities| capabilities.get("effort"))
+            .filter(|effort| effort.get("supported").and_then(Value::as_bool) == Some(true))
+            .map(|effort| {
+                EFFORT_LEVELS
+                    .iter()
+                    .filter(|level| effort[**level]["supported"].as_bool() == Some(true))
+                    .map(|level| level.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
         Some(ModelDescriptor {
+            effort_levels,
             display_name: self
                 .display_name
                 .filter(|name| !name.trim().is_empty())
@@ -430,6 +450,7 @@ mod tests {
             prompt: "prompt".into(),
             transcript: "[0:01] 字幕".into(),
             reasoning: Reasoning::Default,
+            effort: None,
         }
     }
 
@@ -446,6 +467,17 @@ mod tests {
         let body =
             ClaudeProvider::request_body(&request("claude-haiku-5-5"), ThinkingAttempt::ModelDefault);
         assert!(body.get("thinking").is_none());
+        assert!(body["output_config"].get("effort").is_none());
+        let mut with_effort = request("claude-haiku-5-5");
+        with_effort.effort = Some("xhigh".into());
+        let body_effort = ClaudeProvider::request_body(&with_effort, ThinkingAttempt::ModelDefault);
+        assert_eq!(body_effort["output_config"]["effort"], "xhigh");
+        with_effort.effort = Some("minimal".into());
+        assert!(
+            ClaudeProvider::request_body(&with_effort, ThinkingAttempt::ModelDefault)["output_config"]
+                .get("effort")
+                .is_none()
+        );
         assert_eq!(body["model"], "claude-haiku-5-5");
         assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
         assert_eq!(body["output_config"]["format"]["type"], "json_schema");
@@ -542,7 +574,8 @@ mod tests {
         let page: ClaudeModelList = serde_json::from_str(r#"{
           "data": [
             {"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","lifecycle":"active",
-             "capabilities":{"structured_outputs":{"supported":true}}},
+             "capabilities":{"structured_outputs":{"supported":true},
+               "effort":{"supported":true,"low":{"supported":true},"medium":{"supported":false},"high":{"supported":true}}}},
             {"type":"model","id":"claude-old-1","display_name":"Old","lifecycle":"retired"},
             {"type":"model","id":"claude-plain-1","display_name":"Plain",
              "capabilities":{"structured_outputs":{"supported":false}}},
@@ -563,10 +596,12 @@ mod tests {
                 ModelDescriptor {
                     id: "claude-haiku-5-5".into(),
                     display_name: "Claude Haiku 5.5".into(),
+                    effort_levels: vec!["low".into(), "high".into()],
                 },
                 ModelDescriptor {
                     id: "claude-legacy".into(),
                     display_name: "claude-legacy".into(),
+                    effort_levels: vec![],
                 },
             ]
         );
@@ -589,6 +624,7 @@ mod tests {
                     prompt: "字幕を日本語で要約し、指定のJSONだけを返してください。".into(),
                     transcript: "[0:00] 今日はRustの所有権について説明します。\n[0:30] 値には所有者が一人だけいます。".into(),
                     reasoning: Reasoning::Off,
+                    effort: None,
                 },
                 &key,
             )

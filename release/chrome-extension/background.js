@@ -29,6 +29,8 @@ const DEFAULTS = {
     aiProvider: "gemini",
     aiModel: "gemini-3.5-flash-lite",
     claudeThinking: "default",
+    // "<provider>:<model>" ごとのエフォート。未登録はモデルの既定。
+    effortByModel: {},
     promptVersion: "v3-strict-compression",
     language: "ja",
     cacheEnabled: true,
@@ -207,6 +209,13 @@ function textFingerprint(text) {
     return `${value.length}-${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
 }
 
+// 選択中のモデルのエフォート。値の妥当性はネイティブ側でも確かめる。
+function effortSetting(cfg) {
+    const map = cfg.effortByModel && typeof cfg.effortByModel === "object" ? cfg.effortByModel : {};
+    const value = map[`${cfg.aiProvider}:${cfg.aiModel}`];
+    return typeof value === "string" && /^[a-z]+$/.test(value) ? value : undefined;
+}
+
 // 思考の設定はClaudeにだけ渡す。他のプロバイダーでは送らない。
 function thinkingSetting(cfg) {
     return cfg.aiProvider === "claude" && cfg.claudeThinking === "off" ? "off" : undefined;
@@ -261,6 +270,7 @@ function cacheKeyFor(request, cfg, transcript, lengthPlan) {
         cfg.aiModel,
         // 思考の有無で要約の長さと内容が変わるため、別のキャッシュにする。
         `thinking-${thinkingSetting(cfg) || "default"}`,
+        `effort-${effortSetting(cfg) || "default"}`,
         cfg.promptVersion,
         cfg.language,
         `compression-${lengthPlan.compressionRatio}`,
@@ -609,6 +619,7 @@ async function summarize(request, onProgress) {
                     provider: cfg.aiProvider,
                     model: cfg.aiModel,
                     thinking: thinkingSetting(cfg) || "default",
+                    effort: effortSetting(cfg) || "default",
                     transcriptLineCount: captions.lineCount,
                     compressionRatio,
                     sourceCharacters: lengthPlan.sourceCharacters,
@@ -623,6 +634,7 @@ async function summarize(request, onProgress) {
                 prompt: buildPrompt(cfg, request.title || "", lengthPlan),
                 transcript: captions.transcript,
                 thinking: thinkingSetting(cfg),
+                effort: effortSetting(cfg),
             }, onText), 450000, "ネイティブ要約処理");
         } catch (err) {
             response = { ok: false, errorKind: err?.errorKind || "native", error: String(err) };

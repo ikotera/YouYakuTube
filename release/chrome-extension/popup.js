@@ -20,6 +20,7 @@ const DEFAULTS = {
     aiProvider: "gemini",
     aiModel: "gemini-3.5-flash-lite",
     claudeThinking: "default",
+    effortByModel: {},
     customPrompt: "",
     compressionRatio: 5,
     cacheEnabled: true,
@@ -49,6 +50,32 @@ let providerDescriptors = [
 let modelRequestSerial = 0;
 // プロバイダーを切り替えても、それぞれで最後に保存したモデルを復元する。
 let modelByProvider = {};
+// "<provider>:<model>" ごとのエフォートと、モデル一覧で分かった各モデルの選べる段階。
+let effortByModel = {};
+let effortLevelsByModel = {};
+const FALLBACK_EFFORT_LEVELS = {
+    claude: ["low", "medium", "high", "xhigh", "max"],
+    gemini: ["minimal", "low", "medium", "high"],
+};
+const EFFORT_LABELS = { minimal: "最小（minimal）", low: "低（low）", medium: "中（medium）", high: "高（high）", xhigh: "より高（xhigh）", max: "最大（max）" };
+
+function effortKey() {
+    return `${$("provider").value || DEFAULTS.aiProvider}:${$("model").value || DEFAULTS.aiModel}`;
+}
+
+// 選択中のモデルが受け付ける段階だけを並べる。一覧を照会できていないモデルは、
+// プロバイダーの全段階を出す（受け付けない段階はネイティブ側で外して送る）。
+function updateEffortOptions() {
+    const provider = $("provider").value || DEFAULTS.aiProvider;
+    const model = $("model").value;
+    const levels = effortLevelsByModel[`${provider}:${model}`] ?? FALLBACK_EFFORT_LEVELS[provider] ?? [];
+    const select = $("model-effort");
+    select.replaceChildren(new Option("既定（モデルに任せる）", ""),
+        ...levels.map((level) => new Option(EFFORT_LABELS[level] || level, level)));
+    const saved = effortByModel[effortKey()];
+    select.value = levels.includes(saved) ? saved : "";
+    select.disabled = !levels.length;
+}
 let promptDefaults = {
     defaultPrompt: FALLBACK_DEFAULT_PROMPT,
     defaultCompressionRatio: 5,
@@ -151,6 +178,10 @@ async function loadModels() {
         setStatus($("model-status"), "要約用モデルが一覧にありません。APIキーの権限を確認してください。", "warn");
         return;
     }
+    for (const model of models) {
+        effortLevelsByModel[`${provider}:${model.id}`] = Array.isArray(model.effortLevels)
+            ? model.effortLevels.filter((level) => typeof level === "string") : [];
+    }
     const select = $("model");
     select.replaceChildren(...models.map((model) => {
         const option = document.createElement("option");
@@ -168,6 +199,7 @@ async function loadModels() {
         ? `${models.length}件の要約用モデルを確認しました。`
         : `保存済みモデルは一覧にありません。${select.value}を選択しました。設定を保存してください。`,
     ids.includes(previous) ? "ok" : "warn");
+    updateEffortOptions();
 }
 
 function applyDebugMode(enabled) {
@@ -204,6 +236,8 @@ async function loadSettings() {
     $("provider").value = cfg.aiProvider;
     showUnverifiedModel(cfg.aiModel);
     $("claude-thinking").value = cfg.claudeThinking === "off" ? "off" : "default";
+    effortByModel = cfg.effortByModel && typeof cfg.effortByModel === "object" ? { ...cfg.effortByModel } : {};
+    updateEffortOptions();
     $("prompt").value = cfg.customPrompt && cfg.customPrompt.trim()
         ? cfg.customPrompt
         : promptDefaults.defaultPrompt;
@@ -342,6 +376,7 @@ async function saveSettings() {
         aiModel: model,
         aiModelByProvider: { ...modelByProvider },
         claudeThinking: $("claude-thinking").value === "off" ? "off" : "default",
+        effortByModel: { ...effortByModel },
         customPrompt: $("prompt").value.trim() || promptDefaults.defaultPrompt,
         compressionRatio,
         cacheEnabled: $("cache-enabled").checked,
@@ -446,10 +481,16 @@ async function init() {
         const remembered = modelByProvider[providerId];
         if (remembered || provider) showUnverifiedModel(remembered || provider.defaultModel || DEFAULTS.aiModel);
         updateProviderFields();
+        updateEffortOptions();
         void refreshKeyStatus();
         void loadModels();
     });
     $("refresh-models").addEventListener("click", loadModels);
+    $("model").addEventListener("change", updateEffortOptions);
+    $("model-effort").addEventListener("change", (event) => {
+        if (event.target.value) effortByModel[effortKey()] = event.target.value;
+        else delete effortByModel[effortKey()];
+    });
     $("save-settings").addEventListener("click", saveSettings);
 
     $("reset-prompt").addEventListener("click", () => { $("prompt").value = promptDefaults.defaultPrompt; });

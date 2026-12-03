@@ -63,6 +63,9 @@ pub enum HostRequest {
         /// `"off"`で思考を止める。未指定・その他はプロバイダーの既定。
         #[serde(default)]
         thinking: Option<String>,
+        /// エフォートの段階。未指定はモデルの既定。
+        #[serde(default)]
+        effort: Option<String>,
         /// trueのとき、Companionは完了前に`{"event":"delta","text":…}`を複数回返す。
         /// Chromeの`connectNative`の接続でだけ使う（`sendNativeMessage`は最初の応答で閉じる）。
         #[serde(default)]

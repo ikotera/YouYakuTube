@@ -12,7 +12,7 @@
                 <img class="brand-logo" src="images/youyakutube-logo.png" alt="">
                 <h1>YouYakuTube</h1>
             </div>
-            <p id="version-note" class="version-note">v2.0.20</p>
+            <p id="version-note" class="version-note">v2.0.21</p>
             <p id="debug-note" class="version-note debug-only">diagnostics pending...</p>
         </div>
         <div class="header-actions">
@@ -83,6 +83,11 @@
             <select id="model">
                 <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（未照会）</option>
             </select>
+            <label for="model-effort">エフォート（思考の深さ。モデルごとに保存）</label>
+            <select id="model-effort">
+                <option value="">既定（モデルに任せる）</option>
+            </select>
+            <p class="muted">高くすると要約は丁寧になりますが、待ち時間と料金が増えます。Claudeはlow〜max、Geminiはminimal〜high（思考に対応するモデルのみ）。</p>
             <div id="claude-options">
                 <label for="claude-thinking">Claudeの思考（要約を書く前の推論）</label>
                 <select id="claude-thinking">

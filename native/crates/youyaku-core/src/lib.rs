@@ -24,6 +24,9 @@ pub struct ProviderDescriptor {
 pub struct ModelDescriptor {
     pub id: String,
     pub display_name: String,
+    /// モデルが受け付けるエフォート（思考の深さ）の段階。空なら指定できない。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort_levels: Vec<String>,
 }
 
 /// 要約前にモデルが行う思考（推論）の扱い。思考を持たないプロバイダーは無視する。
@@ -53,6 +56,13 @@ pub struct SummaryRequest {
     pub prompt: String,
     pub transcript: String,
     pub reasoning: Reasoning,
+    /// エフォートの段階（Claude: low〜max、Gemini: minimal〜high）。Noneはモデルの既定。
+    pub effort: Option<String>,
+}
+
+/// 拡張から届いたエフォートを、許された段階だけに絞る。
+pub fn allowed_effort(value: Option<&str>, allowed: &[&str]) -> Option<String> {
+    value.filter(|level| allowed.contains(level)).map(str::to_string)
 }
 
 /// プロバイダーから返る共通要約応答。

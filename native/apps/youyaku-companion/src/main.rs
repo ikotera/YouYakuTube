@@ -201,6 +201,7 @@ fn handle_request(
             prompt,
             transcript,
             thinking,
+            effort,
             ..
         } => {
             let provider_id = provider.unwrap_or_else(|| DEFAULT_PROVIDER.into());
@@ -220,6 +221,7 @@ fn handle_request(
                 prompt,
                 transcript,
                 reasoning: Reasoning::from_setting(thinking.as_deref()),
+                effort,
             };
             match provider.summarize_stream(&summary_request, &credential, on_text) {
                 Ok(response) => json!({
