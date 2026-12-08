@@ -73,6 +73,27 @@ pub enum HostRequest {
         #[serde(default, rename = "requestId")]
         request_id: Option<String>,
     },
+    #[serde(rename = "chat")]
+    Chat {
+        #[serde(default)]
+        provider: Option<String>,
+        model: String,
+        /// 指示・動画タイトル・要約を含むシステム指示。
+        system: String,
+        /// 時刻付きの字幕。
+        transcript: String,
+        /// 会話。`role`が`user`／`assistant`以外のものはCompanionが捨てる。
+        #[serde(default)]
+        messages: Vec<ChatMessageWire>,
+        #[serde(default)]
+        thinking: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        stream: bool,
+        #[serde(default, rename = "requestId")]
+        request_id: Option<String>,
+    },
     #[serde(rename = "appendLog")]
     AppendLog {
         #[serde(default)]
@@ -94,7 +115,22 @@ pub enum HostRequest {
     },
 }
 
+/// 拡張から届くチャットの1発言。
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ChatMessageWire {
+    pub role: String,
+    pub content: String,
+}
+
 impl HostRequest {
+    /// 完了前に`delta`フレームを返す要求か。
+    pub fn wants_stream(&self) -> bool {
+        matches!(
+            self,
+            Self::Summarize { stream: true, .. } | Self::Chat { stream: true, .. }
+        )
+    }
+
     pub fn request_id(&self) -> Option<&str> {
         match self {
             Self::Ping { request_id }
@@ -103,7 +139,8 @@ impl HostRequest {
             | Self::GetStatus { request_id, .. }
             | Self::SetCredential { request_id, .. }
             | Self::DeleteCredential { request_id, .. }
-            | Self::Summarize { request_id, .. } => request_id.as_deref(),
+            | Self::Summarize { request_id, .. }
+            | Self::Chat { request_id, .. } => request_id.as_deref(),
             Self::AppendLog { .. } | Self::AppendLogs { .. } | Self::ClearLogFile { .. } => None,
         }
     }
@@ -151,6 +188,38 @@ mod tests {
             with_thinking,
             HostRequest::Summarize { thinking: Some(value), .. } if value == "off"
         ));
+    }
+
+    #[test]
+    fn accepts_chat_message() {
+        let request: HostRequest = serde_json::from_str(
+            r#"{"type":"chat","provider":"claude","model":"m","system":"s","transcript":"[0:01] t",
+                "messages":[{"role":"user","content":"q"},{"role":"tool","content":"x"}],
+                "thinking":"off","effort":"low","stream":true,"requestId":"c1"}"#,
+        )
+        .unwrap();
+        assert_eq!(request.request_id(), Some("c1"));
+        assert!(request.wants_stream());
+        match request {
+            HostRequest::Chat {
+                provider,
+                messages,
+                thinking,
+                effort,
+                ..
+            } => {
+                assert_eq!(provider.as_deref(), Some("claude"));
+                assert_eq!(messages.len(), 2);
+                assert_eq!(messages[0].role, "user");
+                assert_eq!(thinking.as_deref(), Some("off"));
+                assert_eq!(effort.as_deref(), Some("low"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let minimal: HostRequest =
+            serde_json::from_str(r#"{"type":"chat","model":"m","system":"s","transcript":"t"}"#)
+                .unwrap();
+        assert!(!minimal.wants_stream());
     }
 
     #[test]

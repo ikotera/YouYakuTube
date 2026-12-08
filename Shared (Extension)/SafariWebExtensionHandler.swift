@@ -17,7 +17,7 @@ import CoreText
 import Security
 import os.log
 
-private let nativeBuild = "native-20261202-effort"
+private let nativeBuild = "native-20261208-chat"
 private let defaultAIProvider = "gemini"
 private let defaultGeminiModel = "gemini-3.5-flash-lite"
 private let claudeProvider = "claude"
@@ -69,6 +69,26 @@ private func modelResponse(_ model: [String: String]) -> [String: Any] {
 
 private func isSafeModelId(_ model: String) -> Bool {
     model.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil
+}
+
+/// チャットの会話に含める発言の最大件数・1件の最大文字数。Rustの`youyaku-core`と同じ値。
+private let maxChatMessages = 20
+private let maxChatMessageChars = 4_000
+
+/// 拡張から届いた会話を整える。roleがuser/assistant以外のものと空のものを捨て、
+/// 1件の長さと件数を制限し、先頭がassistantにならないようにする。
+func sanitizedChatMessages(_ raw: Any?) -> [(role: String, content: String)] {
+    var messages: [(role: String, content: String)] = []
+    for item in (raw as? [Any]) ?? [] {
+        guard let object = item as? [String: Any],
+              let role = object["role"] as? String, role == "user" || role == "assistant",
+              let content = (object["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !content.isEmpty else { continue }
+        messages.append((role, String(content.prefix(maxChatMessageChars))))
+    }
+    if messages.count > maxChatMessages { messages.removeFirst(messages.count - maxChatMessages) }
+    while messages.first?.role == "assistant" { messages.removeFirst() }
+    return messages
 }
 
 // MARK: - Keychain（拡張自身のデフォルトアクセスグループを使用。App Group 不要）
@@ -396,7 +416,48 @@ struct GeminiClient {
             completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
             return
         }
+        dispatch(httpBody: httpBody, model: model, completion: completion)
+    }
 
+    /// 動画についての質問に答える。要約と同じ送信間隔のゲートを通す。JSON出力は指定せず、
+    /// 普通の文章で答えさせる（Gemini は一括の応答。途中経過は返さない）。
+    func chat(model: String, system: String, transcript: String, messages: [(role: String, content: String)],
+              effort: String? = nil, completion: @escaping ([String: Any]) -> Void) {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTranscript.isEmpty, messages.last?.role == "user" else {
+            completion(["ok": false, "errorKind": "invalid-request", "error": "字幕または質問が空です"])
+            return
+        }
+        guard isSafeModelId(model) else {
+            completion(["ok": false, "errorKind": "invalid-request", "error": "モデル名に使用できない文字があります"])
+            return
+        }
+        if let resetAt = GeminiDailyQuotaStore.blockedUntil(for: model) {
+            completion(GeminiDailyQuotaStore.response(model: model, resetAt: resetAt))
+            return
+        }
+        let body = Self.chatBody(system: system, transcript: trimmedTranscript, messages: messages,
+                                 effort: allowedEffort(effort, geminiEffortLevels))
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+            completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
+            return
+        }
+        dispatch(httpBody: httpBody, model: model, completion: completion)
+    }
+
+    static func chatBody(system: String, transcript: String, messages: [(role: String, content: String)],
+                         effort: String?) -> [String: Any] {
+        var body: [String: Any] = [
+            "systemInstruction": ["parts": [["text": "\(system)\n\n## 字幕（時刻付き）\n\(transcript)"]]],
+            "contents": messages.map { message -> [String: Any] in
+                ["role": message.role == "assistant" ? "model" : "user", "parts": [["text": message.content]]]
+            },
+        ]
+        if let effort { body["generationConfig"] = ["thinkingConfig": ["thinkingLevel": effort]] }
+        return body
+    }
+
+    private func dispatch(httpBody: Data, model: String, completion: @escaping ([String: Any]) -> Void) {
         var request = URLRequest(url: Self.generateContentEndpoint(model: model))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -732,6 +793,8 @@ enum ClaudeModelCatalog {
 
 struct ClaudeClient {
     let apiKey: String
+    /// trueのとき、停止理由`max_tokens`でも読める所までを返す（チャット用。要約は壊れたJSONになるため失敗にする）。
+    var chatMode = false
 
     private static let maxRetries = 2
     /// 受信が途切れたとみなす時間と、1回の要求全体の上限。background.jsの期限（450秒）より短い。
@@ -805,10 +868,97 @@ struct ClaudeClient {
         }
     }
 
+    /// チャットの回答の上限。思考の分を含めても収まる大きさにする（Rustと同じ）。
+    private static let maxChatOutputTokens = 16_000
+
+    /// 動画についての質問に答える（Messages APIの複数ターン、SSE）。systemに指示と字幕を別ブロックで入れ、
+    /// 字幕の末尾に`cache_control`を付けてプロンプトキャッシュを効かせる。
+    func chat(model: String, system: String, transcript: String, messages: [(role: String, content: String)],
+              thinkingOff: Bool = false, effort: String? = nil, onText: ((String) -> Void)? = nil,
+              completion: @escaping ([String: Any]) -> Void) {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTranscript.isEmpty, messages.last?.role == "user" else {
+            completion(["ok": false, "errorKind": "invalid-request", "error": "字幕または質問が空です"])
+            return
+        }
+        guard isSafeModelId(model) else {
+            completion(["ok": false, "errorKind": "invalid-request", "error": "モデル名に使用できない文字があります"])
+            return
+        }
+        let chatClient: ClaudeClient = {
+            var client = self
+            client.chatMode = true
+            return client
+        }()
+        var requests: [URLRequest] = []
+        for attempt in Self.thinkingAttempts(off: thinkingOff) {
+            let body = Self.chatRequestBody(model: model, system: system, transcript: trimmedTranscript,
+                                            messages: messages, thinking: attempt,
+                                            effort: allowedEffort(effort, claudeEffortLevels))
+            guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+                completion(["ok": false, "errorKind": "unknown", "error": "encode failed"])
+                return
+            }
+            var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
+            request.httpBody = httpBody
+            requests.append(request)
+        }
+        ProviderRequestGate.claude.enqueue(model: model, reject: { queueWaitMs, blockedResponse in
+            var result = blockedResponse
+            result["queueWaitMs"] = queueWaitMs
+            completion(result)
+        }) { queueWaitMs in
+            let startedAt = Date()
+            var firstTextMs: Int?
+            let timedOnText: (String) -> Void = { text in
+                if firstTextMs == nil { firstTextMs = Int(Date().timeIntervalSince(startedAt) * 1000) }
+                onText?(text)
+            }
+            chatClient.sendTryingThinking(requests: requests, index: 0, onText: timedOnText) { result in
+                var result = result
+                result["apiDurationMs"] = Int(Date().timeIntervalSince(startedAt) * 1000)
+                if let firstTextMs { result["firstTextMs"] = firstTextMs }
+                result["queueWaitMs"] = queueWaitMs
+                let retryAfter = (result["errorKind"] as? String) == "rate-limit"
+                    ? TimeInterval(result["retryAfter"] as? Int ?? Int(ProviderRequestGate.claude.minimumIntervalSeconds))
+                    : nil
+                ProviderRequestGate.claude.finish(retryAfter: retryAfter)
+                completion(result)
+            }
+        }
+    }
+
+    static func chatRequestBody(model: String, system: String, transcript: String,
+                                messages: [(role: String, content: String)], thinking: ThinkingAttempt,
+                                effort: String?) -> [String: Any] {
+        var body: [String: Any] = [
+            "model": model,
+            "max_tokens": maxChatOutputTokens,
+            "stream": true,
+            "system": [
+                ["type": "text", "text": system],
+                ["type": "text", "text": "## 字幕（時刻付き）\n\(transcript)", "cache_control": ["type": "ephemeral"]],
+            ],
+            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+        ]
+        // 構造化出力は使わない。エフォートは利用者の指定、思考を止められないモデルの代わりの low が優先。
+        switch thinking {
+        case .disabled: body["thinking"] = ["type": "disabled"]
+        case .betweenTools: body["thinking"] = ["type": "between_tools"]
+        case .modelDefault, .lowEffort: break
+        }
+        if let level = thinking == .lowEffort ? "low" : effort { body["output_config"] = ["effort": level] }
+        return body
+    }
+
     /// background.jsのbuildPromptが指示するJSON構造と同じ形（Rustのyouyaku-provider-claudeとも揃える）。
     /// 構造化出力はスキーマのキー順に書かれ、途中表示で概要を先に出したいので、キー順を保てない
     /// JSONSerializationを使わず文字列で持つ。
-    private static let summarySchemaJSON = #"{"type":"object","properties":{"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"string"},"title":{"type":"string"},"point":{"type":"string"}},"required":["timestamp","title","point"],"additionalProperties":false}},"conclusion":{"type":"string"},"other_conclusions":{"type":"array","items":{"type":"string"}},"source_mode":{"type":"string"}},"required":["summary","key_points","conclusion","other_conclusions","source_mode"],"additionalProperties":false}"#
+    private static let summarySchemaJSON = #"{"type":"object","properties":{"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"string"},"title":{"type":"string"},"point":{"type":"string"}},"required":["timestamp","title","point"],"additionalProperties":false}},"conclusion":{"type":"string"},"other_conclusions":{"type":"array","items":{"type":"string"}},"suggested_questions":{"type":"array","items":{"type":"string"}},"source_mode":{"type":"string"}},"required":["summary","key_points","conclusion","other_conclusions","suggested_questions","source_mode"],"additionalProperties":false}"#
     private static let outputConfigPlaceholder = "__YOUYAKU_OUTPUT_CONFIG__"
 
     static func requestBody(model: String, prompt: String, transcript: String,
@@ -892,6 +1042,11 @@ struct ClaudeClient {
         if status == 200 {
             if let streamError = outcome.streamError {
                 completion(["ok": false, "errorKind": "api-error", "error": streamError])
+                return
+            }
+            if chatMode, outcome.stopReason == "max_tokens",
+               !outcome.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                completion(["ok": true, "text": outcome.text])
                 return
             }
             completion(Self.finalize(text: outcome.text, stopReason: outcome.stopReason))
@@ -1353,6 +1508,9 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         case "summarize":
             handleSummarize(message, context: context)
 
+        case "chat":
+            handleChat(message, context: context)
+
         case "listFonts":
             respond(context, with: ["ok": true, "fonts": InstalledFonts.list()])
 
@@ -1446,6 +1604,80 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             GeminiClient(apiKey: apiKey).summarize(model: model, prompt: prompt, transcript: transcript,
                                                    effort: message["effort"] as? String) {
                 [weak self] result in
+                self?.respond(context, with: finalize(result))
+            }
+        }
+    }
+
+    /// 要約後の質問。要約と同じ経路（Claudeは途中経過をSummaryStreamStoreへ溜める）。
+    /// ログには字幕・質問の本文を入れず、長さと時間だけを残す。
+    private func handleChat(_ message: [String: Any], context: NSExtensionContext) {
+        let provider = requestedProvider(message)
+        guard isSupportedProvider(provider) else {
+            respond(context, with: unsupportedProviderResponse())
+            return
+        }
+        guard let apiKey = KeychainStore.loadApiKey(provider: provider) else {
+            respond(context, with: ["ok": false, "errorKind": "no-api-key", "provider": provider])
+            return
+        }
+        guard let model = message["model"] as? String,
+              let system = message["system"] as? String,
+              let transcript = message["transcript"] as? String else {
+            respond(context, with: ["ok": false, "errorKind": "unknown", "error": "missing params"])
+            return
+        }
+        let messages = sanitizedChatMessages(message["messages"])
+        let requestedStreamId = (message["stream"] as? Bool) == true ? message["streamId"] as? String : nil
+        let streamId = provider == claudeProvider ? requestedStreamId.flatMap {
+            SummaryStreamStore.isValidId($0) ? $0 : nil
+        } : nil
+        DebugLogStore.record("chat-native-start", details: [
+            "provider": provider,
+            "model": model,
+            "messageCount": messages.count,
+            "questionLength": messages.last?.content.count ?? 0,
+            "transcriptLength": transcript.count,
+            "stream": streamId != nil,
+        ])
+        let finalize: ([String: Any]) -> [String: Any] = { result in
+            var result = result
+            result["provider"] = provider
+            result["model"] = result["model"] ?? model
+            DebugLogStore.record("chat-native-done", details: [
+                "provider": provider,
+                "ok": result["ok"] ?? false,
+                "errorKind": result["errorKind"] ?? "",
+                "httpStatus": result["httpStatus"] ?? "",
+                "apiDurationMs": result["apiDurationMs"] ?? "",
+                "firstTextMs": result["firstTextMs"] ?? "",
+                "queueWaitMs": result["queueWaitMs"] ?? "",
+                "answerLength": (result["text"] as? String)?.count ?? 0,
+            ])
+            return result
+        }
+        let effort = message["effort"] as? String
+        if provider == claudeProvider {
+            let thinkingOff = (message["thinking"] as? String) == "off"
+            let client = ClaudeClient(apiKey: apiKey)
+            if let streamId {
+                SummaryStreamStore.start(streamId)
+                client.chat(model: model, system: system, transcript: transcript, messages: messages,
+                            thinkingOff: thinkingOff, effort: effort,
+                            onText: { SummaryStreamStore.update(streamId, text: $0) }) { result in
+                    SummaryStreamStore.finish(streamId, result: finalize(result))
+                }
+                respond(context, with: ["ok": false, "errorKind": "pending", "streamId": streamId,
+                                        "provider": provider])
+                return
+            }
+            client.chat(model: model, system: system, transcript: transcript, messages: messages,
+                        thinkingOff: thinkingOff, effort: effort) { [weak self] result in
+                self?.respond(context, with: finalize(result))
+            }
+        } else {
+            GeminiClient(apiKey: apiKey).chat(model: model, system: system, transcript: transcript,
+                                              messages: messages, effort: effort) { [weak self] result in
                 self?.respond(context, with: finalize(result))
             }
         }

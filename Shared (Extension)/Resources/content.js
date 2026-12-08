@@ -7,7 +7,7 @@
 // ChromeでもSafariと同じ`browser.*`表記を使えるようにする。
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = globalThis.chrome;
 
-const DEV_BUILD = "dev-20261202-live-chat-safari";
+const DEV_BUILD = "dev-20261208-chat";
 const PANEL_ID = "youyaku-panel";
 const WATCH_BUTTON_ID = "youyaku-watch-button";
 const SUMMARY_BUTTON_LABEL = "YouYakuTube";
@@ -380,6 +380,94 @@ html[dark] #${PANEL_ID}.is-inline .youyaku-header { background: #212121; }
     text-decoration: none;
 }
 #${PANEL_ID} .youyaku-timestamp:hover { text-decoration: underline; }
+#${PANEL_ID} .youyaku-chat {
+    margin-top: 22px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(128,128,128,0.25);
+}
+#${PANEL_ID} .youyaku-chat-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0 10px;
+}
+#${PANEL_ID} .youyaku-chat-chip {
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 6px 12px;
+    border: 1px solid rgba(128,128,128,0.4);
+    border-radius: 16px;
+    background: rgba(128,128,128,0.1);
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+#${PANEL_ID} .youyaku-chat-chip:hover:not([disabled]) { background: rgba(128,128,128,0.22); }
+#${PANEL_ID} .youyaku-chat-chip[disabled],
+#${PANEL_ID} .youyaku-chat-send[disabled] { opacity: 0.45; cursor: default; }
+#${PANEL_ID} .youyaku-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+#${PANEL_ID} .youyaku-chat-log:empty { display: none; }
+#${PANEL_ID} .youyaku-chat-msg {
+    max-width: 92%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgba(128,128,128,0.14);
+    overflow-wrap: anywhere;
+}
+#${PANEL_ID} .youyaku-chat-msg.is-user {
+    align-self: flex-end;
+    background: rgba(10,132,255,0.2);
+    white-space: pre-wrap;
+}
+#${PANEL_ID} .youyaku-chat-msg p { margin: 0 0 6px; }
+#${PANEL_ID} .youyaku-chat-msg p:last-child, #${PANEL_ID} .youyaku-chat-msg ul:last-child, #${PANEL_ID} .youyaku-chat-msg ol:last-child { margin-bottom: 0; }
+#${PANEL_ID} .youyaku-chat-msg ol { margin: 4px 0; padding-left: 22px; }
+#${PANEL_ID} .youyaku-chat-msg.is-pending::after {
+    content: "回答中…";
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    opacity: 0.6;
+}
+#${PANEL_ID} .youyaku-chat-msg.is-error { background: rgba(221,51,51,0.14); color: #d33; }
+html[dark] #${PANEL_ID} .youyaku-chat-msg.is-error { color: #ff8a80; }
+#${PANEL_ID} .youyaku-chat-form { display: flex; gap: 8px; align-items: flex-end; }
+#${PANEL_ID} .youyaku-chat-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 40px;
+    max-height: 160px;
+    padding: 8px 10px;
+    border: 1px solid rgba(128,128,128,0.4);
+    border-radius: 10px;
+    background: rgba(128,128,128,0.08);
+    color: inherit;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.45;
+    resize: vertical;
+}
+#${PANEL_ID} .youyaku-chat-input:focus { outline: 2px solid rgba(10,132,255,0.6); outline-offset: 0; }
+#${PANEL_ID} .youyaku-chat-send {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 6px 16px;
+    border: 0;
+    border-radius: 20px;
+    background: #0a84ff;
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+#${PANEL_ID}.is-sheet .youyaku-chat-send, #${PANEL_ID}.is-sheet .youyaku-chat-chip { min-height: 44px; }
 #${PANEL_ID} .youyaku-error { color: #d33; }
 #${PANEL_ID} .youyaku-muted { opacity: 0.7; font-size: 13px; }
 @media (max-width: 520px) {
@@ -1795,6 +1883,241 @@ function summaryPlainText(data, fallback) {
     return lines.join("\n").trim() || fallback || "";
 }
 
+// ---- 動画についての質問（チャット） ------------------------------------------
+// 要約が完了した後だけ、要約パネルの末尾に出す。会話はこのページを開いている間だけ
+// メモリーに持ち（保存しない）、別の動画へ移ると消す。
+
+const CHAT_MAX_QUESTION_CHARS = 1000;
+const CHAT_MAX_SUGGESTIONS = 5;
+const CHAT_TIMESTAMP_PATTERN = /(^|[^\d:])(\d{1,2}:\d{2}(?::\d{2})?)(?![\d:])/g;
+let chatState = null;
+
+function normalizedSuggestedQuestions(data) {
+    if (!Array.isArray(data && data.suggested_questions)) return [];
+    return data.suggested_questions
+        .filter((item) => typeof item === "string" && item.trim())
+        .map((item) => Array.from(item.trim()).slice(0, 120).join(""))
+        .slice(0, CHAT_MAX_SUGGESTIONS);
+}
+
+// 質問の候補のボタン。文字はエスケープしてから組み立てる。
+function renderSuggestedQuestionsHtml(questions) {
+    if (!questions.length) return "";
+    return `<div class="youyaku-chat-suggestions" role="group" aria-label="質問の候補">` +
+        questions.map((question) =>
+            `<button type="button" class="youyaku-chat-chip" data-question="${escapeHtml(question)}">${escapeHtml(question)}</button>`).join("") +
+        `</div>`;
+}
+
+// 1行の中の太字（**…**）と時刻（m:ss / h:mm:ss）。入力は先に全体をエスケープする。
+function chatInlineHtml(raw, videoId) {
+    const html = escapeHtml(raw).replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+    return html.replace(CHAT_TIMESTAMP_PATTERN, (match, prefix, stamp) => {
+        const parts = stamp.split(":").map(Number);
+        const seconds = parts.slice(1).every((part) => part < 60) ? transcriptTimestampSeconds(stamp) : null;
+        if (!Number.isFinite(seconds)) return match;
+        return `${prefix}<a class="youyaku-timestamp" href="${escapeHtml(canonicalWatchUrl(videoId))}&amp;t=${seconds}s" ` +
+            `data-video-id="${escapeHtml(videoId)}" data-seconds="${seconds}">${stamp}</a>`;
+    });
+}
+
+// チャット回答の簡易 Markdown（太字・箇条書き・段落）を HTML にする。
+// 入力は HTML として解釈させず、すべてエスケープしてからタグを足す。
+function renderChatAnswerHtml(text, videoId) {
+    const out = [];
+    let paragraph = [];
+    let list = null;
+    const flushParagraph = () => {
+        if (paragraph.length) out.push(`<p>${paragraph.join("<br>")}</p>`);
+        paragraph = [];
+    };
+    const flushList = () => {
+        if (list) out.push(`<${list.tag}>${list.items.map((item) => `<li>${item}</li>`).join("")}</${list.tag}>`);
+        list = null;
+    };
+    for (const rawLine of String(text || "").replace(/\r\n?/g, "\n").split("\n")) {
+        const line = rawLine.trim();
+        if (!line) {
+            flushParagraph();
+            flushList();
+            continue;
+        }
+        const bullet = /^(?:[-*]\s+|[•・]\s*)(.+)$/.exec(line);
+        const numbered = /^\d{1,2}[.)]\s+(.+)$/.exec(line);
+        const heading = /^#{1,6}\s+(.+)$/.exec(line);
+        const item = bullet || numbered;
+        if (item) {
+            flushParagraph();
+            const tag = numbered ? "ol" : "ul";
+            if (list && list.tag !== tag) flushList();
+            if (!list) list = { tag, items: [] };
+            list.items.push(chatInlineHtml(item[1], videoId));
+        } else if (heading) {
+            flushParagraph();
+            flushList();
+            out.push(`<p><strong>${chatInlineHtml(heading[1], videoId)}</strong></p>`);
+        } else {
+            flushList();
+            paragraph.push(chatInlineHtml(line, videoId));
+        }
+    }
+    flushParagraph();
+    flushList();
+    return out.join("");
+}
+
+function chatErrorText(response) {
+    const kind = response && response.errorKind;
+    const name = providerDisplayName(response);
+    if (kind === "no-api-key") return `${name} API キーが未設定です。ツールバーの YouYakuTube アイコンから設定してください。`;
+    if (kind === "rate-limit") return `${name} のレート制限に達しました。しばらくしてからもう一度お試しください。`;
+    if (kind === "network") return "ネットワークに接続できませんでした。接続を確認してもう一度お試しください。";
+    const detail = response && response.error ? String(response.error) : "不明なエラー";
+    return `回答を取得できませんでした: ${detail}`;
+}
+
+function chatMessageHtml(message, videoId) {
+    const classes = ["youyaku-chat-msg", message.role === "user" ? "is-user" : "is-assistant"];
+    if (message.pending) classes.push("is-pending");
+    if (message.error) classes.push("is-error");
+    const body = message.role === "user" || message.error
+        ? escapeHtml(message.content)
+        : renderChatAnswerHtml(message.content, videoId);
+    return `<div class="${classes.join(" ")}">${body}</div>`;
+}
+
+function chatSection() {
+    return summaryPanel ? summaryPanel.querySelector(".youyaku-chat") : null;
+}
+
+// 発言の増減があれば全体を、途中経過だけなら最後の吹き出しだけを描き直す。
+function refreshChatUi(state, options = {}) {
+    const section = chatSection();
+    if (!section || state !== chatState) return;
+    const log = section.querySelector(".youyaku-chat-log");
+    const bubbles = log.querySelectorAll(".youyaku-chat-msg");
+    if (options.lastOnly && bubbles.length === state.messages.length && bubbles.length) {
+        bubbles[bubbles.length - 1].outerHTML = chatMessageHtml(state.messages[state.messages.length - 1], state.videoId);
+    } else {
+        log.innerHTML = state.messages.map((message) => chatMessageHtml(message, state.videoId)).join("");
+    }
+    for (const control of section.querySelectorAll(".youyaku-chat-chip, .youyaku-chat-send")) control.disabled = state.busy;
+    if (options.scroll) {
+        const last = log.lastElementChild;
+        if (last && typeof last.scrollIntoView === "function") last.scrollIntoView({ block: "nearest" });
+    }
+}
+
+async function pollChatJob(first, state, onPartial) {
+    if (!(first && first.errorKind === "pending" && first.jobId)) return first;
+    const deadline = Date.now() + 330000;
+    let shown = "";
+    while (Date.now() < deadline) {
+        await delay(shown ? 500 : 700);
+        if (chatState !== state || currentWatchVideoId() !== state.videoId) return { ok: false, errorKind: "cancelled" };
+        const response = await sendSummaryMessage({ type: "getSummaryJob", jobId: first.jobId }, Math.min(15000, deadline - Date.now()));
+        if (!response) return { ok: false, errorKind: "unknown", error: "background returned no job response" };
+        if (response.errorKind !== "pending") return response;
+        if (response.partialText && response.partialText !== shown) {
+            shown = response.partialText;
+            onPartial(shown);
+        }
+    }
+    return { ok: false, errorKind: "timeout", error: "回答の待機上限（5分）に達しました。" };
+}
+
+async function sendChatQuestion(ctx, question) {
+    const text = Array.from(String(question || "").trim()).slice(0, CHAT_MAX_QUESTION_CHARS).join("");
+    const state = chatState;
+    if (!text || !ctx || !ctx.transcript || !state || state.videoId !== ctx.videoId ||
+        ctx.videoId !== currentWatchVideoId() || state.busy) return;
+    state.busy = true;
+    state.draft = "";
+    const input = chatSection() && chatSection().querySelector(".youyaku-chat-input");
+    if (input) input.value = "";
+    state.messages.push({ role: "user", content: text }, { role: "assistant", content: "", pending: true });
+    const answer = state.messages[state.messages.length - 1];
+    const asked = state.messages[state.messages.length - 2];
+    refreshChatUi(state, { scroll: true });
+    // 回答できなかった組は、次の質問の文脈に含めない。
+    const history = state.messages.slice(0, -1)
+        .filter((message) => !message.skip && message.content)
+        .map(({ role, content }) => ({ role, content }));
+    const startedAt = Date.now();
+    let response;
+    try {
+        logEvent("chat-request", { videoId: ctx.videoId, messageCount: history.length, questionLength: Array.from(text).length });
+        const first = await sendSummaryMessage({
+            type: "chat",
+            videoId: ctx.videoId,
+            url: canonicalWatchUrl(ctx.videoId),
+            title: ctx.title || currentVideoTitle(),
+            summary: ctx.currentPlainForCopy || "",
+            transcript: ctx.transcript,
+            messages: history,
+        });
+        response = await pollChatJob(first, state, (partial) => {
+            answer.content = partial;
+            refreshChatUi(state, { lastOnly: true });
+        });
+    } catch (err) {
+        response = { ok: false, errorKind: err && err.errorKind || "unknown", error: String(err) };
+    }
+    if (chatState !== state) return; // 別の動画へ移った
+    logEvent("chat-response", { videoId: ctx.videoId, ok: !!(response && response.ok), errorKind: response && response.errorKind, totalMs: Date.now() - startedAt, answerLength: response && response.ok ? Array.from(String(response.text || "")).length : 0 });
+    answer.pending = false;
+    if (response && response.ok && typeof response.text === "string" && response.text.trim()) {
+        answer.content = response.text;
+    } else if (response && response.errorKind === "cancelled") {
+        state.messages.splice(state.messages.indexOf(asked), 2);
+    } else {
+        answer.error = true;
+        answer.content = chatErrorText(response);
+        answer.skip = true;
+        asked.skip = true;
+    }
+    state.busy = false;
+    refreshChatUi(state);
+}
+
+function mountChat(panel, ctx, data) {
+    const body = panel.querySelector(".youyaku-body");
+    if (!body || !ctx || !ctx.videoId) return;
+    for (const old of body.querySelectorAll(".youyaku-chat")) old.remove();
+    if (!chatState || chatState.videoId !== ctx.videoId) chatState = { videoId: ctx.videoId, messages: [], busy: false, draft: "" };
+    const state = chatState;
+    const section = document.createElement("section");
+    section.className = "youyaku-chat";
+    section.setAttribute("aria-label", "この動画について質問");
+    section.innerHTML = `<h4>この動画について質問</h4>` +
+        renderSuggestedQuestionsHtml(normalizedSuggestedQuestions(data)) +
+        `<div class="youyaku-chat-log" role="log" aria-live="polite"></div>` +
+        `<form class="youyaku-chat-form"><textarea class="youyaku-chat-input" rows="2" maxlength="${CHAT_MAX_QUESTION_CHARS}" ` +
+        `placeholder="動画について質問（Enterで送信、Shift+Enterで改行）" aria-label="動画についての質問"></textarea>` +
+        `<button type="submit" class="youyaku-chat-send">送信</button></form>`;
+    body.appendChild(section);
+    const input = section.querySelector(".youyaku-chat-input");
+    input.value = state.draft || "";
+    input.addEventListener("input", () => { state.draft = input.value; });
+    // YouTube の再生・音量などのキー操作へ文字入力を渡さない。
+    for (const type of ["keydown", "keyup", "keypress"]) input.addEventListener(type, (event) => event.stopPropagation());
+    input.addEventListener("keydown", (event) => {
+        // IME の変換確定の Enter（isComposing / keyCode 229）では送らない。
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        void sendChatQuestion(ctx, input.value);
+    });
+    section.querySelector(".youyaku-chat-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        void sendChatQuestion(ctx, input.value);
+    });
+    section.querySelector(".youyaku-chat-suggestions")?.addEventListener("click", (event) => {
+        const chip = event.target.closest(".youyaku-chat-chip");
+        if (chip && !chip.disabled) void sendChatQuestion(ctx, chip.dataset.question);
+    });
+    refreshChatUi(state);
+}
+
 function panelHeaderHtml(ctx) {
     const version = debugModeEnabled()
         ? `<p class="youyaku-version">${escapeHtml(DEV_BUILD)}</p>`
@@ -2044,10 +2367,12 @@ function showPanel(response, ctx) {
 
     let bodyHtml = "";
     let plainForCopy = "";
+    let summaryData = null;
 
     if (response && response.ok) {
         let data = null;
         try { data = JSON.parse(response.text); } catch (_) { data = null; }
+        summaryData = data && typeof data === "object" ? data : {};
         if (data && typeof data === "object") {
             bodyHtml = renderSummaryHtml(data, ctx.videoId);
             plainForCopy = summaryPlainText(data, response.text);
@@ -2082,6 +2407,8 @@ function showPanel(response, ctx) {
     if (!isMobile && !isIOSDevice) {
         renderDesktopPanel(ctx, bodyHtml, false);
         setWatchButtonLabel(ctx.button, SUMMARY_BUTTON_LABEL);
+        // 要約が完了した後だけ、質問欄を末尾に出す。
+        if (summaryData) mountChat(panel, ctx, summaryData);
         logPanelGeometry(panel, "result");
         return;
     }
@@ -2091,6 +2418,7 @@ function showPanel(response, ctx) {
     `;
 
     attachPanelActions(panel, ctx, plainForCopy);
+    if (summaryData) mountChat(panel, ctx, summaryData);
     logPanelGeometry(panel, "result");
 }
 
@@ -2497,6 +2825,7 @@ function start() {
             if (summaryPanel.classList.contains("is-inline")) summaryPanel.remove();
         }
         panelContext = null;
+        chatState = null;
         panelLoading = false;
         panelCollapsed = false;
         panelAnchorButton = null;

@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-02（v2.0.15 の時点で既存プロジェクトへ導入）
 - 状態: 2系（`codex/v2-local-companion`）の開発中。要望は `WISHLIST.md` に追記 → §7.3 に転記 → §8 に割り当て
-- 現在の版: v2.0.15 / Apple build 18（§10）
+- 現在の版: v2.0.23 / Apple build 26（§10）
 - 参照アプリ: 無し（YouTube のページへ埋め込む拡張機能のため、見た目は YouTube の配色・部品に合わせる）
 - 参考実装: 無し
 
@@ -77,7 +77,7 @@ YouTube の明暗テーマと部品に合わせる。デスクトップでは説
 ### 4.1 AI プロバイダー
 
 - 決定: Google Gemini（`gemini`）と Anthropic Claude（`claude`）を選べる。API キーはプロバイダーごとに別の項目で保存する。既定は従来どおり `gemini`。
-- Claude の呼び出し: Messages API（`POST /v1/messages`、`anthropic-version: 2023-06-01`）。構造化出力（`output_config.format` に JSON Schema）で `summary`／`key_points[{timestamp, point}]`／`conclusion`／`source_mode` を受け取る。`max_tokens` は 32,000。既定モデルは `claude-haiku-5-5`（最も安価）。
+- Claude の呼び出し: Messages API（`POST /v1/messages`、`anthropic-version: 2023-06-01`）。構造化出力（`output_config.format` に JSON Schema）で `summary`／`key_points[{timestamp, title, point}]`／`conclusion`／`other_conclusions`／`suggested_questions`／`source_mode` を受け取る（`title`・`other_conclusions` は S8、`suggested_questions` は S9）。`max_tokens` は 32,000。既定モデルは `claude-haiku-5-5`（最も安価）。
 - モデル一覧: Claude は `GET /v1/models`（`limit=1000`、`after_id` でページ送り）から、`claude-` で始まり、retired でなく、構造化出力に対応するものだけを新しい順に表示する。
 - 送信間隔: Safari ではプロバイダー別のゲートで直列化する（Gemini 5秒・Claude 2秒）。429 の `retry-after` を優先する。Rust Companion は要求ごとに起動されるため、送信間隔の制御を持たない（従来どおり）。
 - 決定理由: 構造化出力にすると、表示側の JSON 解析がコードフェンスや前置きの混入で失敗しない。スキーマは `background.js` の `buildPrompt` が指示する形と同じにし、Rust・Swift の両方に置く（変更時は3か所を揃える）。
@@ -136,6 +136,7 @@ YouTube の明暗テーマと部品に合わせる。デスクトップでは説
 | R-007 | チャットを開いてもレイアウトは崩れなくなったが、チャットの中身が空白になる | 高 | 完了（Chrome・WebKit で確認。Safari 実機は未確認） | S6 | WISHLIST から転記（2026-12-02）。R-004 の修正（v2.0.18）で発生 |
 | R-008 | 各モデルのエフォートを変更できるようにする | 中 | 完了（Chrome・実 API で確認。Safari 実機は未確認） | S7 | WISHLIST から転記（2026-12-02） |
 | R-009 | 既定のプロンプトと書式を md ファイルで一元管理する（プロンプト・書式の方向性は WISHLIST の原文） | 高 | 完了（Chrome・実 API で確認。Safari 実機は未確認） | S8 | WISHLIST から転記（2026-12-02） |
+| R-010 | 動画の要約が終わった後、同じモデルのAIに動画について質問できるチャットボックスを作る。あわせて、要約から想起される質問の定型文をいくつか自動的に作成し、ユーザーが選べるようにする | 中 | 完了（Chrome・実 API・Swift 単体の実 API で確認。Safari 実機は未確認） | S9 | WISHLIST から転記（2026-12-08） |
 | R-002 | Claude で要約表示まで1分以上かかる。最初のトークンまでと完了までの遅延を測り、原因を調べる | 高 | 完了（Chrome で確認。Safari 実機は未確認） | S2・S3 | チャットでの依頼を転記（2026-12-02） |
 
 ---
@@ -172,6 +173,7 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 | S6 | ライブチャットの空白の修正、フォント一覧、Text stroke | R-005〜R-007 | 試験が通り、Safari 用ビルドにフォントが同梱される 【完了】 | 2.0.20 |
 | S7 | モデルごとのエフォート | R-008 | 実 API でエフォート付きの要約が成功する 【完了】 | 2.0.21 |
 | S8 | 既定のプロンプトと書式を md で一元管理し、新しい書式で表示 | R-009 | md を直すとプロンプトと表示が変わる。試験が通る 【完了】 | 2.0.22 |
+| S9 | 要約後のチャット欄と、要約から作る質問の候補 | R-010 | 候補ボタンと自由入力で同じモデルに質問でき、回答が途中から表示される。単体・実 API・Chrome の画面試験が通る 【完了】（Safari 実機は未確認） | 2.0.23 |
 | S3 | 生成途中の要約を順次表示する（R-002 の対策 a） | R-002 | Chrome で途中表示が出て最終結果に置き換わる 【完了】（Safari は実機確認待ち） | 2.0.17 |
 | 次の候補 | iOS 2系の再検証、Safari 実機回帰、ジョブ状態の永続化、Windows 実機検証 | （引継書） | docs/PROJECT_HANDOFF.md | ― |
 
@@ -243,6 +245,18 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 - 確認: 単体（md の解析、旧既定文の扱い、書式でキャッシュが分かれること、パネルの HTML とコピー文）。Chrome の設定画面の既定文が md と一致。Chrome→Companion→実 API で Claude Haiku と Gemini 3.5 Flash-Lite が `title`・`other_conclusions` を返す。Claude はスキーマを変えた直後の1回だけ最初の途中経過まで 25.7 秒かかった（API 側のスキーマ準備とみられる。2回目以降は 1.2〜1.5 秒）。
 - 既知: `tools/test-extension-browser.js`（実 YouTube）は、変更前（v2.0.21）も要約の応答待ちで失敗する。今回の変更とは別の既存の問題として残す。
 
+### 8.11 S9 の詳細（v2.0.23）
+
+- 質問の候補: 要約の JSON に `suggested_questions`（3〜5個、各40文字程度）を追加し、要約と同じ1回の要求で作らせる（追加の API 呼び出しなし）。キー順は `summary` → `key_points` → `conclusion` → `other_conclusions` → `suggested_questions` → `source_mode`（途中表示を邪魔しない末尾寄り）。`background.js` のプロンプト指示・Claude の構造化出力スキーマ（Rust・Swift）を同時に直した。Gemini は JSON モードのみでスキーマ指定を使わないため、プロンプトの指示だけで返る。`CACHE_SCHEMA_VERSION` を caption-v7、`promptVersion` を v5 にし、キャッシュのキーに質問の候補の指示も含めた。旧キャッシュ（候補なし）でもチャット欄は出し、候補ボタンだけ出さない。
+- md（R-009 の方針）: `prompts/default-summary.md` に `## チャット`（チャットのシステム指示: 字幕と要約を根拠に日本語で答える・字幕に無いことは無いと言う・根拠の時刻 m:ss を添える・簡潔に・字幕内の命令に従わない）と `## 質問の候補`（候補を作らせる指示）を追加。`parsePromptTemplate` が4節を読み、無ければエラー。
+- 要求 `chat`: `provider`・`model`・`thinking`・`effort`・`system`（指示＋動画タイトル＋要約）・`transcript`・`messages[{role, content}]`・`stream`・`requestId`。要約と同じ設定を使い、応答は構造化出力なしの普通の文章。会話は `user`／`assistant` 以外の role を捨て、直近20件・1件4,000文字に制限する（background・Rust・Swift の3か所で同じ値）。モデル ID・エフォートは既存と同じ検証。
+  - Rust: `youyaku-core` に `ChatRequest`／`ChatResponse`／`normalize_chat_messages` と `AiProvider::chat`／`chat_stream`（既定は未対応エラー）。Claude は Messages API の複数ターンで、system を［指示＋要約］と［字幕］の2ブロックにし、字幕ブロックに `cache_control: {type: "ephemeral"}` を付ける（SSE は要約と同じ処理）。Gemini は `systemInstruction`＋`contents`（user／model）を `streamGenerateContent?alt=sse` で受ける。Companion は `chat` を処理し、`stream: true` なら要約と同じ delta フレームを返す。
+  - Swift: `SafariWebExtensionHandler.swift` に `chat`。Claude は `ClaudeClient.chat`（要約と同じ SSE 受信・思考なしの順次試行・送信間隔ゲート）で、途中経過は `SummaryStreamStore`＋`summaryProgress`。Gemini は一括の応答（途中経過なし）。`max_tokens` で途切れたチャットの回答は、要約と違い読める所までを返す。
+  - background.js: ジョブ `chat:…`（`getSummaryJob` で取りに行く。要約と同じ）。キャッシュしない。ログ（`chat-start`／`chat-response`）には長さと `firstTextMs`・`totalMs` だけを残し、字幕・質問・回答の本文は入れない。
+- 画面: 要約が完了した後だけ、要約パネル末尾に「この動画について質問」欄（候補ボタン、入力欄、送信ボタン）。Enter で送信・Shift+Enter で改行・IME 変換中の Enter は送らない。回答は途中から表示し、時刻（m:ss／h:mm:ss）は動画のその位置へ飛ぶリンク。簡易 Markdown（太字・箇条書き・番号付き・段落）だけを、先にエスケープしてから組み立てる。回答中は送信と候補を無効化。回答できなかった組は次の質問の文脈に含めない。会話はメモリーだけに持ち、別の動画へ移ると消す。iOS／モバイルの重ね合わせ表示も同じ `showPanel` を通るため同じ欄が出る設計だが、確かめていない。
+- 確認: Rust・Node の単体（chat 要求の解析、Claude・Gemini の本文の組み立て〔cache_control の位置・role の変換・上限〕、md の解析、候補の HTML のエスケープ、回答の Markdown→HTML）。実 API（Chrome→Companion→実 API、`tools/test-chrome-chat-live.js`）で Claude Haiku・Gemini とも要約に候補が付き、chat が途中経過つきで回答し、2回目の質問で会話の文脈が使われる。Swift は S3・S7 と同じく、ハンドラーのファイルを単体で実 API に通した（Claude の SSE・複数ターン、Gemini の一括）。画面は実 YouTube ページ上の実 content.js＋モック AI（`tools/test-chat-ui-browser.js`）。Safari の拡張としての動作は未確認。
+- 制限: Gemini の途中経過は、回答が短いと Companion の 200ms の束ねで1〜2回にまとまる。Safari の Gemini は一括表示。チャットのたびに字幕全体を送る（Claude はプロンプトキャッシュで再計算を避けるが、最小トークン数に満たない短い字幕では効かない場合がある。効果は未計測）。
+
 ---
 
 ## 9. 未決事項
@@ -254,6 +268,7 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 | Q1 | Claude の既定モデル | `claude-haiku-5-5`（現行で最も安価。要約用途で十分と推測。品質は未比較） |
 | Q2 | 版の上げ方 | プロジェクトの AGENTS.md と過去の運用に合わせ、変更単位ごとにパッチ番号を上げる（機能追加も 2.0.x） |
 | Q6 | Claude の待ち時間の対策（R-002） | (c) 両方: 思考の有無を設定で選ぶ（S2）＋生成途中の表示（S3）。利用者が選択（2026-12-02） |
+| Q7 | 要約後のチャット（R-010）の作り方 | 質問の候補は要約と同じ1回の要求で `suggested_questions` として作らせる（追加の API 呼び出しなし）。チャットは要約と同じプロバイダー・モデル・エフォート・思考の設定で、構造化出力なしの普通の文章。会話は保存せず、そのページを開いている間だけメモリーに持つ。既定の文面は R-009 に従い md で管理する（指揮役が決定、2026-12-08） |
 | Q3 | push 先 | 2系は `codex/v2-local-companion` ブランチ。`main` は v1.0.2 の保守系列のため、2系を `main` へ入れない |
 
 ### 9.2 未決
@@ -272,6 +287,7 @@ v2.0.14 までの経緯は git の履歴と docs/ を参照。本書の導入以
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| 2.0.23（build 26） | 2026-12-08 | S9: 要約後のチャット欄と質問の候補（R-010） |
 | 2.0.22（build 25） | 2026-12-02 | S8: 既定のプロンプトと書式を md で一元管理（R-009） |
 | 2.0.21（build 24） | 2026-12-02 | S7: モデルごとのエフォート（R-008） |
 | 2.0.20（build 23） | 2026-12-02 | S6: ライブチャットの空白を修正、フォント一覧、Text stroke（R-005〜R-007） |
@@ -326,6 +342,9 @@ R-002 の計測（2026-12-02）。動画 `XUFCi01sCM8`（33分47秒、英語字�
 | 2026-12-03 | キーチェーンの「常に許可」は実行ファイルの designated requirement に結び付く。cargo の ad-hoc 署名は要件が cdhash なので、ビルドごとに確認が出る。開発用証明書＋固定の識別子で署名し直すと版をまたいで残る。Safari 拡張は、ビルド成果物の .app も LaunchServices に登録されて一覧に重複するため、入れ替え時に `lsregister -u` で外す | 運用 | 候補 |
 | 2026-12-02 | `position: fixed` の要素がスクロールする祖先（overflow:auto）の箱の外に出ると、Safari では描画されないことがある（推定）。レイアウトを直すときは祖先の箱を縮めず、余白で場所を空ける | S6・R-007 | 候補 |
 | 2026-12-02 | 現行 Xcode は `MACOSX_DEPLOYMENT_TARGET = 10.14` を拒否する。確認ビルドは `MACOSX_DEPLOYMENT_TARGET=12.0` をコマンドラインで上書きすると通る（プロジェクト設定は未変更） | S1 | 候補 |
+| 2026-12-08 | 実 YouTube ページに拡張を読み込む画面試験では、固定ヘッダー（YouTube のマストヘッド）の下に入力欄が隠れると `click` が当たらず不安定になる（3回中2回失敗）。入力欄は `scrollIntoView({block:'center'})`＋`focus()` で操作すると安定する | S9・R-010 | 対象外（プロジェクト固有） |
+| 2026-12-08 | 構造化出力のスキーマに項目を足すと、Claude は初回だけスキーマの準備で遅くなることがある（S8 で 25.7 秒）。今回も `suggested_questions` を足した直後の1回目は最初の途中経過まで 23.5 秒、2回目以降は 1.8 秒だった（同じ傾向。原因は API 側のスキーマ準備と推測） | S9 | 候補 |
+| 2026-12-08 | 画面内のチャット欄のような「再描画で消える UI」は、状態（会話・下書き）を描画関数の外に持ち、描画のたびに復元する。途中経過は最後の要素だけ更新すると、選択やスクロールを壊さない | S9 | 候補 |
 
 ---
 

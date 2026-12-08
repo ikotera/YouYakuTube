@@ -9,7 +9,10 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use youyaku_core::{ProviderError, ProviderRegistry, Reasoning, SummaryRequest};
+use youyaku_core::{
+    ChatRequest, ProviderError, ProviderRegistry, Reasoning, SummaryRequest,
+    normalize_chat_messages,
+};
 use youyaku_protocol::{DEFAULT_PROVIDER, HostRequest, PROTOCOL_VERSION, ProviderList};
 use youyaku_provider_claude::ClaudeProvider;
 use youyaku_provider_gemini::GeminiProvider;
@@ -77,7 +80,7 @@ fn run_native_loop<R: Read, W: Write>(
 ) -> Result<(), String> {
     while let Some(message) = read_message(&mut input)? {
         let request_id = message.request_id().map(str::to_owned);
-        let streaming = matches!(&message, HostRequest::Summarize { stream: true, .. });
+        let streaming = message.wants_stream();
         // 生成途中の本文は増分のまま溜め、DELTA_INTERVALごとにまとめて送る。
         let mut pending = String::new();
         let mut last_flush = Instant::now();
@@ -228,6 +231,51 @@ fn handle_request(
                     "ok": true,
                     "provider": provider_id,
                     "model": summary_request.model,
+                    "text": response.text,
+                }),
+                Err(error) => failure(error.kind(), error.to_string()),
+            }
+        }
+        HostRequest::Chat {
+            provider,
+            model,
+            system,
+            transcript,
+            messages,
+            thinking,
+            effort,
+            ..
+        } => {
+            let provider_id = provider.unwrap_or_else(|| DEFAULT_PROVIDER.into());
+            let Some(provider) = registry.get(&provider_id) else {
+                return failure(
+                    "unsupported-provider",
+                    format!("未対応のAIプロバイダーです: {provider_id}"),
+                );
+            };
+            let credential = match secrets.get(&provider_id) {
+                Ok(Some(value)) => value,
+                Ok(None) => return failure("no-api-key", "APIキーが設定されていません".into()),
+                Err(error) => return failure("credential-store", error.to_string()),
+            };
+            let chat_request = ChatRequest {
+                model,
+                system,
+                transcript,
+                // role が user/assistant 以外のものを捨て、件数・長さを制限する。
+                messages: normalize_chat_messages(
+                    messages
+                        .iter()
+                        .map(|message| (message.role.as_str(), message.content.as_str())),
+                ),
+                reasoning: Reasoning::from_setting(thinking.as_deref()),
+                effort,
+            };
+            match provider.chat_stream(&chat_request, &credential, on_text) {
+                Ok(response) => json!({
+                    "ok": true,
+                    "provider": provider_id,
+                    "model": chat_request.model,
                     "text": response.text,
                 }),
                 Err(error) => failure(error.kind(), error.to_string()),
@@ -467,6 +515,81 @@ mod tests {
         assert_eq!(last["ok"], true);
         assert_eq!(last["text"], "abcdef");
         assert_eq!(last["requestId"], "s1");
+    }
+
+    struct ChatEcho;
+
+    impl youyaku_core::AiProvider for ChatEcho {
+        fn descriptor(&self) -> youyaku_core::ProviderDescriptor {
+            youyaku_core::ProviderDescriptor {
+                id: "chat-echo".into(),
+                display_name: "ChatEcho".into(),
+                default_model: "m".into(),
+                credential_label: "Token".into(),
+            }
+        }
+
+        fn summarize(
+            &self,
+            _request: &SummaryRequest,
+            _credential: &str,
+        ) -> Result<youyaku_core::SummaryResponse, ProviderError> {
+            Err(ProviderError::InvalidRequest("unused".into()))
+        }
+
+        fn chat_stream(
+            &self,
+            request: &ChatRequest,
+            _credential: &str,
+            on_text: &mut dyn FnMut(&str),
+        ) -> Result<youyaku_core::ChatResponse, ProviderError> {
+            // 受け取った会話の件数と最後の質問を返し、Companionが整えた内容を確かめる。
+            let last = request.messages.last().unwrap().content.clone();
+            let text = format!("{}件:{}", request.messages.len(), last);
+            let (head, tail) = text.split_at(text.char_indices().nth(1).unwrap().0);
+            on_text(head);
+            on_text(tail);
+            Ok(youyaku_core::ChatResponse { text })
+        }
+    }
+
+    #[test]
+    fn streaming_chat_drops_bad_roles_and_sends_deltas() {
+        let mut registry = ProviderRegistry::default();
+        registry.register(ChatEcho);
+        let secrets = MemorySecrets::default();
+        secrets.set("chat-echo", "token").unwrap();
+        let request = r#"{"type":"chat","provider":"chat-echo","model":"m","system":"s","transcript":"t","messages":[{"role":"system","content":"x"},{"role":"user","content":"Q1"},{"role":"assistant","content":"A1"},{"role":"user","content":"Q2"}],"stream":true,"requestId":"c1"}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(request.len() as u32).to_le_bytes());
+        framed.extend_from_slice(request.as_bytes());
+        let mut output = Vec::new();
+        run_native_loop(framed.as_slice(), &mut output, &registry, &secrets).unwrap();
+        let frames = decode_frames(&output);
+        let (last, deltas) = frames.split_last().unwrap();
+        assert!(!deltas.is_empty());
+        assert!(
+            deltas
+                .iter()
+                .all(|frame| frame["event"] == "delta" && frame["requestId"] == "c1")
+        );
+        assert_eq!(last["ok"], true);
+        assert_eq!(last["text"], "3件:Q2");
+        assert_eq!(last["requestId"], "c1");
+
+        // 未対応のプロバイダーは未対応エラーを返す。
+        let mut registry = ProviderRegistry::default();
+        registry.register(StreamingEcho);
+        let secrets = MemorySecrets::default();
+        secrets.set("echo", "token").unwrap();
+        let unsupported = handle_request(
+            serde_json::from_str(r#"{"type":"chat","provider":"echo","model":"m","system":"s","transcript":"t","messages":[{"role":"user","content":"q"}]}"#).unwrap(),
+            &registry,
+            &secrets,
+            &mut |_| {},
+        );
+        assert_eq!(unsupported["ok"], false);
+        assert_eq!(unsupported["errorKind"], "invalid-request");
     }
 
     #[test]

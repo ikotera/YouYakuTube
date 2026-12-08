@@ -12,8 +12,8 @@ use reqwest::{StatusCode, blocking::Client};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use youyaku_core::{
-    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, Reasoning, SummaryRequest,
-    SummaryResponse,
+    AiProvider, ChatRequest, ChatResponse, ChatRole, ModelDescriptor, ProviderDescriptor,
+    ProviderError, Reasoning, SummaryRequest, SummaryResponse,
 };
 
 const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
@@ -25,6 +25,8 @@ const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// 日本語は概ね1文字1トークン前後のため、JSONの記号と思考分を含めても収まる上限にする。
 /// 現行のClaudeモデルの同期出力上限（64K〜128K）より小さい。
 const MAX_OUTPUT_TOKENS: u32 = 32_000;
+/// チャットの回答の上限。思考の分を含めても収まる大きさにする。
+const MAX_CHAT_OUTPUT_TOKENS: u32 = 16_000;
 
 pub struct ClaudeProvider {
     client: Client,
@@ -78,7 +80,9 @@ impl ClaudeProvider {
             // 構造化出力でコードフェンスや前置きの混入を防ぐ。
             "output_config": { "format": { "type": "json_schema", "schema": summary_schema() } },
         });
-        if let Some(effort) = youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS) {
+        if let Some(effort) =
+            youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS)
+        {
             body["output_config"]["effort"] = json!(effort);
         }
         match thinking {
@@ -88,6 +92,107 @@ impl ClaudeProvider {
             ThinkingAttempt::LowEffort => body["output_config"]["effort"] = json!("low"),
         }
         body
+    }
+
+    fn validate_chat(request: &ChatRequest) -> Result<(), ProviderError> {
+        if !is_safe_model_id(&request.model) {
+            return Err(ProviderError::InvalidRequest(
+                "モデル名に使用できない文字があります".into(),
+            ));
+        }
+        if request.transcript.trim().is_empty() {
+            return Err(ProviderError::InvalidRequest("字幕が空です".into()));
+        }
+        if request.messages.last().map(|m| m.role) != Some(ChatRole::User) {
+            return Err(ProviderError::InvalidRequest("質問が空です".into()));
+        }
+        Ok(())
+    }
+
+    /// system に指示（動画タイトル・要約を含む）と字幕を別ブロックで入れ、字幕の末尾に
+    /// `cache_control`を付ける。2回目以降の質問では字幕部分をプロンプトキャッシュから読める。
+    fn chat_request_body(request: &ChatRequest, thinking: ThinkingAttempt) -> Value {
+        let messages: Vec<Value> = request
+            .messages
+            .iter()
+            .map(|message| {
+                json!({
+                    "role": match message.role {
+                        ChatRole::User => "user",
+                        ChatRole::Assistant => "assistant",
+                    },
+                    "content": message.content,
+                })
+            })
+            .collect();
+        let mut body = json!({
+            "model": request.model,
+            "max_tokens": MAX_CHAT_OUTPUT_TOKENS,
+            "system": [
+                { "type": "text", "text": request.system },
+                {
+                    "type": "text",
+                    "text": format!("## 字幕（時刻付き）\n{}", request.transcript),
+                    "cache_control": { "type": "ephemeral" },
+                },
+            ],
+            "messages": messages,
+        });
+        if let Some(effort) =
+            youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS)
+        {
+            body["output_config"] = json!({ "effort": effort });
+        }
+        match thinking {
+            ThinkingAttempt::ModelDefault => {}
+            ThinkingAttempt::Disabled => body["thinking"] = json!({ "type": "disabled" }),
+            ThinkingAttempt::BetweenTools => body["thinking"] = json!({ "type": "between_tools" }),
+            ThinkingAttempt::LowEffort => body["output_config"] = json!({ "effort": "low" }),
+        }
+        body
+    }
+
+    /// 思考の指定を順に試しながらストリーミングで送り、本文と停止理由を返す。
+    fn post_stream(
+        &self,
+        credential: &str,
+        reasoning: Reasoning,
+        build_body: &dyn Fn(ThinkingAttempt) -> Value,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<(String, Option<String>), ProviderError> {
+        if credential.trim().is_empty() {
+            return Err(ProviderError::Authentication("APIキーが空です".into()));
+        }
+        let attempts = thinking_attempts(reasoning);
+        for (index, attempt) in attempts.iter().enumerate() {
+            let mut body = build_body(*attempt);
+            body["stream"] = json!(true);
+            let response = self
+                .client
+                .post(format!("{}/v1/messages", self.endpoint))
+                .header("x-api-key", credential)
+                .header("anthropic-version", ANTHROPIC_VERSION)
+                .json(&body)
+                .send()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            let status = response.status();
+            if status.is_success() {
+                return read_stream_state(BufReader::new(response), on_text);
+            }
+            let body = response
+                .text()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            let message =
+                parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+            // モデルが受け付けない思考の指定は400で即座に返る。次の方法で止め直す。
+            if index + 1 < attempts.len() && rejects_thinking_setting(status, &message) {
+                continue;
+            }
+            return Err(classify_status(status, message));
+        }
+        Err(ProviderError::InvalidRequest(
+            "思考の設定をモデルが受け付けませんでした".into(),
+        ))
     }
 
     fn get(&self, url: reqwest::Url, credential: &str) -> Result<String, ProviderError> {
@@ -165,42 +270,43 @@ impl AiProvider for ClaudeProvider {
         on_text: &mut dyn FnMut(&str),
     ) -> Result<SummaryResponse, ProviderError> {
         Self::validate_request(request)?;
-        if credential.trim().is_empty() {
-            return Err(ProviderError::Authentication("APIキーが空です".into()));
-        }
-        let attempts = thinking_attempts(request.reasoning);
-        for (index, attempt) in attempts.iter().enumerate() {
-            let mut body = Self::request_body(request, *attempt);
-            body["stream"] = json!(true);
-            let response = self
-                .client
-                .post(format!("{}/v1/messages", self.endpoint))
-                .header("x-api-key", credential)
-                .header("anthropic-version", ANTHROPIC_VERSION)
-                .json(&body)
-                .send()
-                .map_err(|error| ProviderError::Network(error.to_string()))?;
-            let status = response.status();
-            if status.is_success() {
-                return Ok(SummaryResponse {
-                    text: read_stream(BufReader::new(response), on_text)?,
-                });
-            }
-            let body = response
-                .text()
-                .map_err(|error| ProviderError::Network(error.to_string()))?;
-            let message =
-                parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-            // モデルが受け付けない思考の指定は400で即座に返る。次の方法で止め直す。
-            if index + 1 < attempts.len() && rejects_thinking_setting(status, &message) {
-                continue;
-            }
-            return Err(classify_status(status, message));
-        }
-        Err(ProviderError::InvalidRequest(
-            "思考の設定をモデルが受け付けませんでした".into(),
-        ))
+        let (text, stop_reason) = self.post_stream(
+            credential,
+            request.reasoning,
+            &|attempt| Self::request_body(request, attempt),
+            on_text,
+        )?;
+        Ok(SummaryResponse {
+            text: finalize_text(text, stop_reason.as_deref())?,
+        })
     }
+
+    fn chat_stream(
+        &self,
+        request: &ChatRequest,
+        credential: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ChatResponse, ProviderError> {
+        Self::validate_chat(request)?;
+        let (text, stop_reason) = self.post_stream(
+            credential,
+            request.reasoning,
+            &|attempt| Self::chat_request_body(request, attempt),
+            on_text,
+        )?;
+        Ok(ChatResponse {
+            text: finalize_chat_text(text, stop_reason.as_deref())?,
+        })
+    }
+}
+
+/// チャットの停止理由を確かめる。上限で途切れた回答は、読める所までを返す
+/// （要約と違い、JSONとして壊れる心配が無い）。
+fn finalize_chat_text(text: String, stop_reason: Option<&str>) -> Result<String, ProviderError> {
+    if stop_reason == Some("max_tokens") && !text.trim().is_empty() {
+        return Ok(text);
+    }
+    finalize_text(text, stop_reason)
 }
 
 /// 停止理由を確かめ、途中で切れた・拒否された出力を成功として扱わない。
@@ -233,11 +339,11 @@ struct StreamState {
 }
 
 /// SSEを1行ずつ読み、本文の増分（text_delta）だけを`on_text`へ渡す。
-/// 思考（thinking_delta）や署名は表示に使わないため捨てる。
-fn read_stream<R: BufRead>(
+/// 思考（thinking_delta）や署名は表示に使わないため捨てる。本文と停止理由を返す。
+fn read_stream_state<R: BufRead>(
     reader: R,
     on_text: &mut dyn FnMut(&str),
-) -> Result<String, ProviderError> {
+) -> Result<(String, Option<String>), ProviderError> {
     let mut state = StreamState::default();
     for line in reader.lines() {
         let line = line.map_err(|error| ProviderError::Network(error.to_string()))?;
@@ -245,7 +351,7 @@ fn read_stream<R: BufRead>(
             on_text(&delta);
         }
     }
-    finalize_text(state.text, state.stop_reason.as_deref())
+    Ok((state.text, state.stop_reason))
 }
 
 fn apply_sse_line(line: &str, state: &mut StreamState) -> Result<Option<String>, ProviderError> {
@@ -306,7 +412,8 @@ fn thinking_attempts(reasoning: Reasoning) -> Vec<ThinkingAttempt> {
 
 fn rejects_thinking_setting(status: StatusCode, message: &str) -> bool {
     let message = message.to_ascii_lowercase();
-    status == StatusCode::BAD_REQUEST && (message.contains("thinking") || message.contains("effort"))
+    status == StatusCode::BAD_REQUEST
+        && (message.contains("thinking") || message.contains("effort"))
 }
 
 /// background.jsのbuildPromptが指示するJSON構造と同じ形。変更するときは両方を揃える。
@@ -330,9 +437,18 @@ fn summary_schema() -> Value {
             },
             "conclusion": { "type": "string" },
             "other_conclusions": { "type": "array", "items": { "type": "string" } },
+            // 質問の候補は途中表示を邪魔しないよう、末尾寄り（source_modeの前）に置く。
+            "suggested_questions": { "type": "array", "items": { "type": "string" } },
             "source_mode": { "type": "string" },
         },
-        "required": ["summary", "key_points", "conclusion", "other_conclusions", "source_mode"],
+        "required": [
+            "summary",
+            "key_points",
+            "conclusion",
+            "other_conclusions",
+            "suggested_questions",
+            "source_mode"
+        ],
         "additionalProperties": false,
     })
 }
@@ -352,8 +468,7 @@ fn read_body(response: reqwest::blocking::Response) -> Result<String, ProviderEr
     if status.is_success() {
         return Ok(body);
     }
-    let message =
-        parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+    let message = parse_error_message(&body).unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
     Err(classify_status(status, message))
 }
 
@@ -466,8 +581,10 @@ mod tests {
 
     #[test]
     fn request_body_uses_structured_output_and_transcript() {
-        let body =
-            ClaudeProvider::request_body(&request("claude-haiku-5-5"), ThinkingAttempt::ModelDefault);
+        let body = ClaudeProvider::request_body(
+            &request("claude-haiku-5-5"),
+            ThinkingAttempt::ModelDefault,
+        );
         assert!(body.get("thinking").is_none());
         assert!(body["output_config"].get("effort").is_none());
         let mut with_effort = request("claude-haiku-5-5");
@@ -494,6 +611,136 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("[0:01] 字幕")
+        );
+    }
+
+    fn chat_request(effort: Option<&str>) -> ChatRequest {
+        ChatRequest {
+            model: "claude-haiku-5-5".into(),
+            system: "指示と要約".into(),
+            transcript: "[0:01] 字幕".into(),
+            messages: youyaku_core::normalize_chat_messages([
+                ("user", "質問1"),
+                ("assistant", "回答1"),
+                ("user", "質問2"),
+            ]),
+            reasoning: Reasoning::Default,
+            effort: effort.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn summary_schema_orders_suggested_questions_before_source_mode() {
+        let schema = summary_schema();
+        let keys: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "summary",
+                "key_points",
+                "conclusion",
+                "other_conclusions",
+                "suggested_questions",
+                "source_mode"
+            ]
+        );
+        assert!(
+            schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|key| key == "suggested_questions")
+        );
+    }
+
+    #[test]
+    fn chat_body_caches_transcript_and_converts_roles() {
+        let body =
+            ClaudeProvider::chat_request_body(&chat_request(None), ThinkingAttempt::ModelDefault);
+        assert_eq!(body["model"], "claude-haiku-5-5");
+        assert_eq!(body["max_tokens"], MAX_CHAT_OUTPUT_TOKENS);
+        // 構造化出力は使わない。
+        assert!(body.get("output_config").is_none());
+        assert!(body.get("thinking").is_none());
+        let system = body["system"].as_array().unwrap();
+        assert_eq!(system.len(), 2);
+        assert_eq!(system[0]["text"], "指示と要約");
+        assert!(system[0].get("cache_control").is_none());
+        assert!(system[1]["text"].as_str().unwrap().contains("[0:01] 字幕"));
+        assert_eq!(system[1]["cache_control"]["type"], "ephemeral");
+        let roles: Vec<&str> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "assistant", "user"]);
+        assert_eq!(body["messages"][2]["content"], "質問2");
+    }
+
+    #[test]
+    fn chat_body_applies_effort_and_thinking_attempts() {
+        let with_effort = ClaudeProvider::chat_request_body(
+            &chat_request(Some("xhigh")),
+            ThinkingAttempt::ModelDefault,
+        );
+        assert_eq!(with_effort["output_config"]["effort"], "xhigh");
+        let disallowed = ClaudeProvider::chat_request_body(
+            &chat_request(Some("minimal")),
+            ThinkingAttempt::ModelDefault,
+        );
+        assert!(disallowed.get("output_config").is_none());
+        let off = ClaudeProvider::chat_request_body(
+            &chat_request(Some("max")),
+            ThinkingAttempt::Disabled,
+        );
+        assert_eq!(off["thinking"]["type"], "disabled");
+        let low = ClaudeProvider::chat_request_body(
+            &chat_request(Some("max")),
+            ThinkingAttempt::LowEffort,
+        );
+        assert_eq!(low["output_config"]["effort"], "low");
+    }
+
+    #[test]
+    fn chat_validation_and_truncated_answers() {
+        let mut bad_model = chat_request(None);
+        bad_model.model = "../x".into();
+        assert!(matches!(
+            ClaudeProvider::validate_chat(&bad_model),
+            Err(ProviderError::InvalidRequest(_))
+        ));
+        let mut ends_with_assistant = chat_request(None);
+        ends_with_assistant.messages.pop();
+        assert!(matches!(
+            ClaudeProvider::validate_chat(&ends_with_assistant),
+            Err(ProviderError::InvalidRequest(_))
+        ));
+        assert!(ClaudeProvider::validate_chat(&chat_request(None)).is_ok());
+        assert_eq!(
+            finalize_chat_text("途中まで".into(), Some("max_tokens")).unwrap(),
+            "途中まで"
+        );
+        assert!(matches!(
+            finalize_chat_text(String::new(), Some("max_tokens")),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+        assert!(matches!(
+            finalize_chat_text("x".into(), Some("refusal")),
+            Err(ProviderError::Remote(_))
+        ));
+    }
+
+    #[test]
+    fn chat_stream_reads_text_deltas() {
+        let sse = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"答え\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"です\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n";
+        let mut deltas = Vec::new();
+        let (text, stop) =
+            read_stream_state(sse.as_bytes(), &mut |delta| deltas.push(delta.to_string())).unwrap();
+        assert_eq!(deltas, ["答え", "です"]);
+        assert_eq!(
+            finalize_chat_text(text, stop.as_deref()).unwrap(),
+            "答えです"
         );
     }
 

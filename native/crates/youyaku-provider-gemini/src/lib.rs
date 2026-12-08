@@ -3,12 +3,17 @@
 //! Gemini固有のURL、JSON形式、HTTPエラー解釈をこのcrateだけに閉じ込める。
 //! 別APIへ対応するときは`AiProvider`を実装する別crateを追加する。
 
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader},
+    time::Duration,
+};
 
 use reqwest::{StatusCode, blocking::Client};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use youyaku_core::{
-    AiProvider, ModelDescriptor, ProviderDescriptor, ProviderError, SummaryRequest, SummaryResponse,
+    AiProvider, ChatRequest, ChatResponse, ChatRole, ModelDescriptor, ProviderDescriptor,
+    ProviderError, SummaryRequest, SummaryResponse,
 };
 
 const DEFAULT_ENDPOINT: &str = "https://generativelanguage.googleapis.com";
@@ -58,6 +63,73 @@ impl GeminiProvider {
             return Err(ProviderError::InvalidRequest("字幕が空です".into()));
         }
         Ok(())
+    }
+
+    fn validate_chat(request: &ChatRequest) -> Result<(), ProviderError> {
+        if request.model.is_empty()
+            || !request
+                .model
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        {
+            return Err(ProviderError::InvalidRequest(
+                "モデル名に使用できない文字があります".into(),
+            ));
+        }
+        if request.transcript.trim().is_empty() {
+            return Err(ProviderError::InvalidRequest("字幕が空です".into()));
+        }
+        if request.messages.last().map(|m| m.role) != Some(ChatRole::User) {
+            return Err(ProviderError::InvalidRequest("質問が空です".into()));
+        }
+        Ok(())
+    }
+
+    /// systemInstruction に指示（タイトル・要約を含む）と字幕を入れ、会話を user／model で渡す。
+    /// 要約と違い、JSON出力は指定しない（普通の文章で答えさせる）。
+    fn chat_body(request: &ChatRequest) -> Value {
+        let contents: Vec<Value> = request
+            .messages
+            .iter()
+            .map(|message| {
+                json!({
+                    "role": match message.role {
+                        ChatRole::User => "user",
+                        ChatRole::Assistant => "model",
+                    },
+                    "parts": [{ "text": message.content }],
+                })
+            })
+            .collect();
+        let mut body = json!({
+            "systemInstruction": {
+                "parts": [{ "text": format!("{}\n\n## 字幕（時刻付き）\n{}", request.system, request.transcript) }],
+            },
+            "contents": contents,
+        });
+        if let Some(thinking_level) =
+            youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS)
+        {
+            body["generationConfig"] =
+                json!({ "thinkingConfig": { "thinkingLevel": thinking_level } });
+        }
+        body
+    }
+
+    /// SSEの`data:`行から本文を取り出す。思考の要約（thought）は含めない。
+    fn sse_text(line: &str) -> Result<Option<String>, ProviderError> {
+        let Some(data) = line.trim_end_matches('\r').strip_prefix("data:") else {
+            return Ok(None);
+        };
+        let chunk: GeminiResponse = serde_json::from_str(data.trim())
+            .map_err(|error| ProviderError::InvalidResponse(error.to_string()))?;
+        let text: String = chunk
+            .candidates
+            .into_iter()
+            .flat_map(|candidate| candidate.content.parts)
+            .filter_map(|part| part.text)
+            .collect();
+        Ok((!text.is_empty()).then_some(text))
     }
 
     fn parse_response(body: &str) -> Result<String, ProviderError> {
@@ -167,8 +239,11 @@ impl AiProvider for GeminiProvider {
             }],
             generation_config: GeminiGenerationConfig {
                 response_mime_type: "application/json",
-                thinking_config: youyaku_core::allowed_effort(request.effort.as_deref(), &EFFORT_LEVELS)
-                    .map(|thinking_level| GeminiThinkingConfig { thinking_level }),
+                thinking_config: youyaku_core::allowed_effort(
+                    request.effort.as_deref(),
+                    &EFFORT_LEVELS,
+                )
+                .map(|thinking_level| GeminiThinkingConfig { thinking_level }),
             },
         };
 
@@ -199,6 +274,59 @@ impl AiProvider for GeminiProvider {
         Ok(SummaryResponse {
             text: Self::parse_response(&response_body)?,
         })
+    }
+
+    /// `streamGenerateContent?alt=sse`で受け取り、本文の増分を`on_text`へ渡す。
+    fn chat_stream(
+        &self,
+        request: &ChatRequest,
+        credential: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ChatResponse, ProviderError> {
+        Self::validate_chat(request)?;
+        if credential.trim().is_empty() {
+            return Err(ProviderError::Authentication("APIキーが空です".into()));
+        }
+        let url = format!(
+            "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
+            self.endpoint, request.model
+        );
+        let response = self
+            .client
+            .post(url)
+            .header("x-goog-api-key", credential)
+            .json(&Self::chat_body(request))
+            .send()
+            .map_err(|error| ProviderError::Network(error.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let response_body = response
+                .text()
+                .map_err(|error| ProviderError::Network(error.to_string()))?;
+            let message = parse_error_message(&response_body)
+                .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+            return Err(match status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    ProviderError::Authentication(message)
+                }
+                StatusCode::TOO_MANY_REQUESTS => ProviderError::RateLimit(message),
+                _ => ProviderError::Remote(message),
+            });
+        }
+        let mut text = String::new();
+        for line in BufReader::new(response).lines() {
+            let line = line.map_err(|error| ProviderError::Network(error.to_string()))?;
+            if let Some(delta) = Self::sse_text(&line)? {
+                text.push_str(&delta);
+                on_text(&delta);
+            }
+        }
+        if text.trim().is_empty() {
+            return Err(ProviderError::InvalidResponse(
+                "候補にテキストがありません".into(),
+            ));
+        }
+        Ok(ChatResponse { text })
     }
 }
 
@@ -312,7 +440,10 @@ impl GeminiModel {
         }
         Some(ModelDescriptor {
             effort_levels: if self.thinking {
-                EFFORT_LEVELS.iter().map(|level| level.to_string()).collect()
+                EFFORT_LEVELS
+                    .iter()
+                    .map(|level| level.to_string())
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -343,6 +474,79 @@ mod tests {
         assert_eq!(GeminiProvider::parse_response(body).unwrap(), "前半後半");
     }
 
+    fn chat_request(effort: Option<&str>) -> ChatRequest {
+        ChatRequest {
+            model: "gemini-3.5-flash-lite".into(),
+            system: "指示と要約".into(),
+            transcript: "[0:01] 字幕".into(),
+            messages: youyaku_core::normalize_chat_messages([
+                ("user", "質問1"),
+                ("assistant", "回答1"),
+                ("user", "質問2"),
+            ]),
+            reasoning: youyaku_core::Reasoning::Default,
+            effort: effort.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn chat_body_uses_system_instruction_and_model_role() {
+        let body = GeminiProvider::chat_body(&chat_request(None));
+        let system = body["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(system.starts_with("指示と要約"));
+        assert!(system.contains("[0:01] 字幕"));
+        let roles: Vec<&str> = body["contents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|content| content["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "model", "user"]);
+        assert_eq!(body["contents"][2]["parts"][0]["text"], "質問2");
+        // JSON出力は指定しない。
+        assert!(body.get("generationConfig").is_none());
+        let with_effort = GeminiProvider::chat_body(&chat_request(Some("high")));
+        assert_eq!(
+            with_effort["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+            "high"
+        );
+        assert!(
+            with_effort["generationConfig"]
+                .get("responseMimeType")
+                .is_none()
+        );
+        let disallowed = GeminiProvider::chat_body(&chat_request(Some("max")));
+        assert!(disallowed.get("generationConfig").is_none());
+    }
+
+    #[test]
+    fn chat_validation_and_sse_parsing() {
+        let mut bad = chat_request(None);
+        bad.model = "../x".into();
+        assert!(matches!(
+            GeminiProvider::validate_chat(&bad),
+            Err(ProviderError::InvalidRequest(_))
+        ));
+        let mut ends_with_model = chat_request(None);
+        ends_with_model.messages.pop();
+        assert!(matches!(
+            GeminiProvider::validate_chat(&ends_with_model),
+            Err(ProviderError::InvalidRequest(_))
+        ));
+        assert!(GeminiProvider::validate_chat(&chat_request(None)).is_ok());
+        let line =
+            r#"data: {"candidates":[{"content":{"parts":[{"text":"答え"},{"text":"です"}]}}]}"#;
+        assert_eq!(
+            GeminiProvider::sse_text(line).unwrap().as_deref(),
+            Some("答えです")
+        );
+        assert_eq!(GeminiProvider::sse_text("").unwrap(), None);
+        assert_eq!(GeminiProvider::sse_text("event: x").unwrap(), None);
+        assert!(GeminiProvider::sse_text("data: {broken").is_err());
+    }
+
     #[test]
     fn rejects_model_path_injection() {
         let request = SummaryRequest {
@@ -368,7 +572,10 @@ mod tests {
             })
             .unwrap()
         };
-        assert_eq!(config(Some("high"))["thinkingConfig"]["thinkingLevel"], "high");
+        assert_eq!(
+            config(Some("high"))["thinkingConfig"]["thinkingLevel"],
+            "high"
+        );
         assert!(config(Some("max")).get("thinkingConfig").is_none());
         assert!(config(None).get("thinkingConfig").is_none());
         let model: GeminiModel = serde_json::from_str(

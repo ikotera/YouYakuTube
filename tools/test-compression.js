@@ -116,6 +116,84 @@ async function main() {
     assert(defaults.defaultPrompt === template.prompt, "GUI 向けの既定プロンプトが md と一致しない");
     assert(defaults.summaryHeadings.keyPoints === "ポイント", "GUI 向けの見出しが md と一致しない");
 
+    // ---- チャット（R-010）: md の解析、質問の候補の指示、会話の整形、ネイティブ要求 ----
+    assert(template.chatPrompt.startsWith("あなたは、YouTube 動画についての質問に答えるアシスタントです。"), "md の「## チャット」を読めていない");
+    assert(template.chatPrompt.includes("m:ss") && template.suggestionPrompt.includes("3〜5個"), "md のチャット・質問の候補の指示が読めていない");
+    assert(!template.format.includes("チャット") && !template.format.includes("質問の候補"), "書式の範囲に新しい節が混ざっている");
+    assert(prompt.includes(template.suggestionPrompt) && prompt.includes('"suggested_questions"'), "質問の候補の指示と JSON 項目がプロンプトにない");
+    assert(prompt.indexOf('"other_conclusions"') < prompt.indexOf('"suggested_questions"') && prompt.indexOf('"suggested_questions"') < prompt.indexOf('"source_mode"'),
+        "suggested_questions が other_conclusions と source_mode の間にない");
+    assert(context.buildPrompt({ customPrompt: "独自の指示" }, "t", long, template).includes(template.suggestionPrompt), "独自プロンプトでも質問の候補を作らせる");
+    const keySuggest = context.cacheKeyFor(request, cfg, "transcript", long, { ...template, suggestionPrompt: "別の指示" });
+    assert(key10 !== keySuggest, "質問の候補の指示を変えてもキャッシュが分かれない");
+    assert(key10.startsWith("cache:caption-v7|"), "キャッシュのスキーマ版が上がっていない");
+    assert(context.parsePromptTemplate("## プロンプト\np\n## 書式\n### a\n### b\n### c\n## チャット\nc\n## 質問の候補\nq").suggestionPrompt === "q", "parsePromptTemplate が質問の候補を返さない");
+    let missing = "";
+    try { context.parsePromptTemplate("## プロンプト\np\n## 書式\n### a\n### b\n### c"); } catch (error) { missing = error.message; }
+    assert(missing.includes("チャット"), "チャットの節が無い md を拒否しない");
+
+    const normalized = context.normalizeChatMessages([
+        { role: "assistant", content: "先頭の回答は捨てる" },
+        { role: "system", content: "別の role は捨てる" },
+        { role: "user", content: "  質問1  " },
+        { role: "assistant", content: "" },
+        { role: "assistant", content: "回答1" },
+        { role: "user", content: "あ".repeat(5000) },
+        null,
+        { role: "user", content: 5 },
+    ]);
+    assert(normalized.length === 3 && normalized[0].content === "質問1", "会話の整形が不正");
+    assert(Array.from(normalized[2].content).length === 4000, "1件の長さの上限が効いていない");
+    const many = context.normalizeChatMessages(Array.from({ length: 30 }, (_, i) => ({ role: "user", content: `q${i}` })));
+    assert(many.length === 20 && many[0].content === "q10" && many[19].content === "q29", "会話の件数の上限が効いていない");
+    const system = context.buildChatSystem(template, "題名\"x", "要約本文");
+    assert(system.startsWith(template.chatPrompt) && system.includes('"題名\\"x"') && system.includes("## この動画の要約（参考）\n要約本文"), "チャットのシステム指示の組み立てが不正");
+
+    const nativeMessages = [];
+    context.browser.runtime.sendNativeMessage = async (message) => {
+        nativeMessages.push(message);
+        if (message.type === "chat") return { ok: false, errorKind: "pending", streamId: message.streamId, text: "途中" };
+        if (message.type === "summaryProgress") return { ok: true, text: "回答です 0:30", nativeBuild: "test" };
+        return { ok: true, count: 0 };
+    };
+    const secretTranscript = "[0:00] 秘密の字幕本文XYZ";
+    const secretQuestion = "秘密の質問本文QQQ";
+    const progress = [];
+    const chatResponse = await context.chat({
+        videoId: "abcdefghijk",
+        url: "https://www.youtube.com/watch?v=abcdefghijk",
+        title: "テスト動画",
+        summary: "要約です",
+        transcript: secretTranscript,
+        messages: [{ role: "user", content: secretQuestion }],
+    }, (text) => progress.push(text));
+    assert(chatResponse.ok && chatResponse.text === "回答です 0:30", "チャット応答が返らない");
+    assert(progress.includes("途中"), "チャットの途中経過が渡らない");
+    const sentChat = nativeMessages.find((message) => message.type === "chat");
+    assert(sentChat && sentChat.stream === true && sentChat.messages.length === 1 && sentChat.transcript === secretTranscript
+        && sentChat.system.includes("要約です"), "ネイティブへの chat 要求が不正");
+    assert(sentChat.thinking === undefined, "gemini に思考の指定が付いている");
+    await context.flushLogMirrorQueue();
+    const logged = JSON.stringify(nativeMessages.filter((message) => message.type === "appendLogs"))
+        + JSON.stringify(await context.browser.storage.local.get("youyaku:logs"));
+    assert(logged.includes("chat-response") && logged.includes("firstTextMs"), "チャットのログがない");
+    assert(!logged.includes("XYZ") && !logged.includes("QQQ"), "ログに字幕・質問の本文が入っている");
+    const noQuestion = await context.chat({ videoId: "abcdefghijk", transcript: secretTranscript, messages: [{ role: "assistant", content: "x" }] }, () => {});
+    assert(!noQuestion.ok && noQuestion.errorKind === "invalid-request", "質問が無い要求を拒否しない");
+    // ジョブ経由（content.js の問い合わせ方式）でも同じ結果になる。
+    const job = await messageListener({ type: "chat", videoId: "abcdefghijk", transcript: secretTranscript, messages: [{ role: "user", content: secretQuestion }] });
+    assert(job.errorKind === "pending" && /^chat:/.test(job.jobId), "chat ジョブが作られない");
+    let done = null;
+    for (let i = 0; i < 50 && !done; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const polled = await messageListener({ type: "getSummaryJob", jobId: job.jobId });
+        if (polled.errorKind !== "pending") done = polled;
+    }
+    assert(done && done.ok && done.text === "回答です 0:30", "chat ジョブの完了結果が取れない");
+    context.browser.runtime.sendNativeMessage = async (message) => message && message.type === "summarize"
+        ? { ok: true, text: JSON.stringify({ summary: "概要", key_points: [{ timestamp: "0:00", point: "重要な説明" }], conclusion: "結論です。", source_mode: "youtube-caption" }) }
+        : ({ ok: true });
+
     const response = await context.summarize({
         videoId: "abcdefghijk",
         url: "https://www.youtube.com/watch?v=abcdefghijk",

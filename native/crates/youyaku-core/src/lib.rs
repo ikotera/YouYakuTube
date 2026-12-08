@@ -60,9 +60,90 @@ pub struct SummaryRequest {
     pub effort: Option<String>,
 }
 
+/// チャットの発言者。それ以外の値は拡張から届いても捨てる。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatRole {
+    User,
+    Assistant,
+}
+
+impl ChatRole {
+    pub fn from_wire(value: &str) -> Option<Self> {
+        match value {
+            "user" => Some(Self::User),
+            "assistant" => Some(Self::Assistant),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatMessage {
+    pub role: ChatRole,
+    pub content: String,
+}
+
+/// 会話に含める発言の最大件数（直近のものを残す）。
+pub const MAX_CHAT_MESSAGES: usize = 20;
+/// 1件の発言の最大文字数。超えた分は切り捨てる。
+pub const MAX_CHAT_MESSAGE_CHARS: usize = 4_000;
+
+/// 拡張から届いた発言を整える。role が user/assistant 以外のもの・空のものを捨て、
+/// 1件の長さと件数を制限し、先頭が assistant にならないようにする。
+pub fn normalize_chat_messages<'a>(
+    raw: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<ChatMessage> {
+    let mut messages: Vec<ChatMessage> = raw
+        .into_iter()
+        .filter_map(|(role, content)| {
+            let role = ChatRole::from_wire(role)?;
+            let content = content.trim();
+            if content.is_empty() {
+                return None;
+            }
+            Some(ChatMessage {
+                role,
+                content: content.chars().take(MAX_CHAT_MESSAGE_CHARS).collect(),
+            })
+        })
+        .collect();
+    if messages.len() > MAX_CHAT_MESSAGES {
+        messages.drain(..messages.len() - MAX_CHAT_MESSAGES);
+    }
+    while messages
+        .first()
+        .is_some_and(|m| m.role == ChatRole::Assistant)
+    {
+        messages.remove(0);
+    }
+    messages
+}
+
+/// 動画についてのチャット要求。要約と同じプロバイダー・モデル・エフォート・思考の設定を使う。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatRequest {
+    pub model: String,
+    /// 指示・動画タイトル・要約を含むシステム指示。
+    pub system: String,
+    /// 時刻付きの字幕。プロンプトキャッシュの対象にする。
+    pub transcript: String,
+    /// 正規化済みの会話（末尾は利用者の発言）。
+    pub messages: Vec<ChatMessage>,
+    pub reasoning: Reasoning,
+    pub effort: Option<String>,
+}
+
+/// チャットの応答（構造化出力なしの普通の文章）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatResponse {
+    pub text: String,
+}
+
 /// 拡張から届いたエフォートを、許された段階だけに絞る。
 pub fn allowed_effort(value: Option<&str>, allowed: &[&str]) -> Option<String> {
-    value.filter(|level| allowed.contains(level)).map(str::to_string)
+    value
+        .filter(|level| allowed.contains(level))
+        .map(str::to_string)
 }
 
 /// プロバイダーから返る共通要約応答。
@@ -132,6 +213,24 @@ pub trait AiProvider: Send + Sync {
         let _ = on_text;
         self.summarize(request, credential)
     }
+
+    /// 動画についての質問に答える。既定では未対応。
+    fn chat(&self, request: &ChatRequest, credential: &str) -> Result<ChatResponse, ProviderError> {
+        self.chat_stream(request, credential, &mut |_| {})
+    }
+
+    /// 生成途中の本文を`on_text`へ増分で渡しながら答える。
+    fn chat_stream(
+        &self,
+        request: &ChatRequest,
+        credential: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ChatResponse, ProviderError> {
+        let _ = (request, credential, on_text);
+        Err(ProviderError::InvalidRequest(
+            "このプロバイダーはチャットに未対応です".into(),
+        ))
+    }
 }
 
 /// プロバイダーIDから実装を選ぶ登録表。
@@ -185,6 +284,47 @@ mod tests {
                 text: request.transcript.clone(),
             })
         }
+    }
+
+    #[test]
+    fn chat_messages_are_sanitized_and_limited() {
+        let long = "あ".repeat(MAX_CHAT_MESSAGE_CHARS + 50);
+        let messages = normalize_chat_messages([
+            ("assistant", "先頭の assistant は捨てる"),
+            ("system", "別の role は捨てる"),
+            ("user", "  質問1  "),
+            ("assistant", "   "),
+            ("assistant", "回答1"),
+            ("user", long.as_str()),
+        ]);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].role, ChatRole::User);
+        assert_eq!(messages[0].content, "質問1");
+        assert_eq!(messages[2].content.chars().count(), MAX_CHAT_MESSAGE_CHARS);
+
+        let many: Vec<(String, String)> = (0..30)
+            .map(|i| ("user".to_string(), format!("q{i}")))
+            .collect();
+        let limited = normalize_chat_messages(many.iter().map(|(r, c)| (r.as_str(), c.as_str())));
+        assert_eq!(limited.len(), MAX_CHAT_MESSAGES);
+        assert_eq!(limited.last().unwrap().content, "q29");
+        assert_eq!(limited[0].content, "q10");
+    }
+
+    #[test]
+    fn chat_is_unsupported_by_default() {
+        let request = ChatRequest {
+            model: "m".into(),
+            system: "s".into(),
+            transcript: "t".into(),
+            messages: vec![],
+            reasoning: Reasoning::Default,
+            effort: None,
+        };
+        assert!(matches!(
+            EchoProvider.chat(&request, "k"),
+            Err(ProviderError::InvalidRequest(_))
+        ));
     }
 
     #[test]
