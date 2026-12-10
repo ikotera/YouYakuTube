@@ -257,3 +257,11 @@ xcodebuild \
 ```
 
 2.0.0の構成と移行段階は`docs/V2_ARCHITECTURE.md`を参照してください。v1系の設計判断は`docs/IMPLEMENTATION_PLAN.md`、iOS版の検証計画は`docs/IOS_IMPLEMENTATION_PLAN.md`、Simulatorの実行手順は`docs/IOS_SIMULATOR_RUNBOOK.md`、調査履歴は`docs/DEBUGGING_HISTORY.md`、残課題は`docs/OPEN_ISSUES.md`に残しています。
+
+## ライセンス
+
+個人用のソフトウェアで、無保証で提供します。サポートは行いません。
+
+[MIT License](LICENSE-MIT) と [Apache License 2.0](LICENSE-APACHE) のデュアルライセンス（`MIT OR Apache-2.0`）です。使う人はどちらか一方を選んで、その条件に従ってください。
+
+第三者のコードの表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
