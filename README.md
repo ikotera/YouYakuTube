@@ -112,3 +112,9 @@ xcodebuild \
 ```
 
 現在の設計判断は `docs/IMPLEMENTATION_PLAN.md`、iOS 版の開発計画は `docs/IOS_IMPLEMENTATION_PLAN.md`、Simulator の実行手順は `docs/IOS_SIMULATOR_RUNBOOK.md`、調査履歴は `docs/DEBUGGING_HISTORY.md`、残課題は `docs/OPEN_ISSUES.md` を参照してください。
+
+## ライセンス
+
+個人用のソフトウェアで、無保証で提供します。サポートは行いません。
+
+[MIT License](LICENSE-MIT) と [Apache License 2.0](LICENSE-APACHE) のデュアルライセンス（`MIT OR Apache-2.0`）です。使う人はどちらか一方を選んで、その条件に従ってください。
