@@ -40,11 +40,11 @@ jobs:
           workspaces: native
 
       # package.json に依存パッケージは無く（lock ファイルも無い）、npm install は不要。ランナーの node をそのまま使う。
+      # tools/test-font-override.js は手元専用の agent-browser（実ブラウザ）を起動するため CI では除外する。
       - name: 版の整合性・JS の単体テスト
         run: |
           node tools/test-version.js
           node tools/test-partial-summary.js
-          node tools/test-font-override.js
           node tools/test-compression.js
           node tools/test-summary-format.js
 
