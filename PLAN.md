@@ -352,4 +352,5 @@ R-002 の計測（2026-12-02）。動画 `XUFCi01sCM8`（33分47秒、英語字�
 
 | 日付 | 内容 |
 |---|---|
+| 2026-12-12 | GitHub Actions のビルド（`.github/workflows/build-macos.yml`、codex/v2-local-companion）を追加。JS・Rust の単体テスト、Chrome 拡張（dist/chrome）の zip、補助プログラム youyaku-companion の tar.gz を成果物にする（製品の動作は変えないので版は上げない。Safari 用 Xcode アプリは対象外） |
 | 2026-12-02 | 初版作成（既存プロジェクトへ PLAN.md／WISHLIST.md を導入。引継書 docs/PROJECT_HANDOFF.md を索引に登録） |

@@ -1,0 +1,75 @@
+# Chrome 拡張（dist/chrome）と Rust の補助プログラム（youyaku-companion）を Actions 上でビルドして成果物にする。
+# 手元の Mac では重いビルド（cargo）を走らせない方針。Safari 用の Xcode アプリは対象外（署名・証明書が要るため）。
+# 方針: dotfiles の shared-references/dev/public-repo-and-ci.md
+name: build-macos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "codex/v2-local-companion"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE*"
+      - ".gitignore"
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: macos-latest # Apple Silicon（arm64）。公開リポジトリでは無料
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      # package.json に依存パッケージは無く（lock ファイルも無い）、npm install は不要。ランナーの node をそのまま使う。
+      - name: 版の整合性・JS の単体テスト
+        run: |
+          node tools/test-version.js
+          node tools/test-partial-summary.js
+          node tools/test-font-override.js
+          node tools/test-compression.js
+          node tools/test-summary-format.js
+
+      - name: Rust の単体テスト
+        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
+
+      - name: Chrome 拡張をビルド
+        run: node tools/build-chrome.js
+
+      - name: 補助プログラムをリリースビルド
+        run: cargo build --manifest-path native/Cargo.toml --package youyaku-companion --release --locked
+
+      # upload-artifact は実行権限を保持しないため、拡張は zip、補助プログラムは tar.gz にしてから上げる。
+      - name: パッケージング
+        run: |
+          mkdir -p out stage
+          ditto -c -k --sequesterRsrc --keepParent dist/chrome out/youyakutube-chrome-extension.zip
+          cp native/target/release/youyaku-companion stage/
+          codesign --force --sign - stage/youyaku-companion
+          codesign --verify --strict stage/youyaku-companion
+          tar -C stage -czf out/youyaku-companion-macos-arm64.tar.gz youyaku-companion
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: youyakutube-macos-arm64-${{ github.sha }}
+          path: out/*
+          retention-days: 7
+          if-no-files-found: error
